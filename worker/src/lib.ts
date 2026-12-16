@@ -83,31 +83,90 @@ export function normalizarTel(t?: string | null) {
 
 export const ESTADOS_VIVOS = `('agendada','en_atencion','terminada')`;
 
-/** Horas del día con los barberos que las tienen libres. */
-export async function disponibilidad(env: Env, fecha: string, opts: { sinAnticipacion?: boolean } = {}) {
+/** Duración base de las citas de un barbero: la suya, o la general del negocio. */
+export const duracionBase = (b: any, barbero?: { duracion_cita_min?: number | null } | null) =>
+  Number(barbero?.duracion_cita_min) || Number(b.duracion_cita_min) || 60;
+
+/** Cada cuánto se ofrecen horarios a ese barbero: el intervalo fijo del negocio o la duración de sus citas. */
+export const pasoDe = (b: any, barbero?: { duracion_cita_min?: number | null } | null) =>
+  Number(b.intervalo_min) || duracionBase(b, barbero);
+
+/**
+ * Cuánto dura una cita con ese barbero y esos servicios. Si el negocio decide la duración por servicio,
+ * es la suma de los servicios elegidos (un servicio sin duración propia usa la del barbero o la general).
+ */
+export function duracionCita(b: any, barbero: { duracion_cita_min?: number | null } | null, servicios: { duracion_min?: number | null }[]) {
+  const base = duracionBase(b, barbero);
+  if (!b.duracion_por_servicio || !servicios.length) return base;
+  return servicios.reduce((s, x) => s + (Number(x.duracion_min) || base), 0);
+}
+
+type Hora = { inicio: string; hora: string; barberos: number[]; de: number[] };
+type Tramo = { inicio: string; fin: string };
+
+/**
+ * Horarios del día. Cada barbero tiene su propia rejilla (abre, abre + paso, …), partida por el almuerzo,
+ * y una hora está libre para él si la cita completa cabe antes del cierre o del almuerzo y no choca con
+ * otra cita o pausa suya. `de` dice en la rejilla de quién está cada hora; `barberos`, quién la tiene libre.
+ * Con `servicios` la duración sale de esos servicios; con `duracion`, se usa esa, y `excepto` no cuenta esa cita (una cita que se mueve).
+ */
+export async function agendaDelDia(env: Env, fecha: string, opts: { sinAnticipacion?: boolean; servicios?: number[]; duracion?: number; excepto?: string } = {}) {
+  const vacio = { horas: [] as Hora[], duraciones: {} as Record<number, number>, pasos: {} as Record<number, number> };
   const b = await env.DB.prepare('SELECT * FROM barberia WHERE id = 1').first<any>();
   const hoy = ahoraLocal();
-  if (!b || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return [];
-  if (fecha < hoy.slice(0, 10) || fecha > sumarDias(hoy.slice(0, 10), b.dias_anticipacion)) return [];
+  if (!b || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return vacio;
+  if (fecha < hoy.slice(0, 10) || fecha > sumarDias(hoy.slice(0, 10), b.dias_anticipacion)) return vacio;
   const rango = JSON.parse(b.horario)[String(diaSemana(fecha))] as [string, string] | null;
-  if (!rango) return [];
-  const barberos = (await env.DB.prepare('SELECT id FROM barberos WHERE activo = 1 AND atiende = 1 ORDER BY orden, id').all<any>()).results;
-  const ocupadas = (await env.DB.prepare(
-    `SELECT barbero_id, inicio FROM citas WHERE inicio LIKE ?1 AND estado IN ${ESTADOS_VIVOS}
-     UNION SELECT barbero_id, inicio FROM bloqueos WHERE inicio LIKE ?1`).bind(fecha + '%').all<any>()).results;
-  const tomado = new Set(ocupadas.map((o) => `${o.barbero_id}|${o.inicio}`));
-  const horas: { inicio: string; hora: string; barberos: number[] }[] = [];
-  const cierre = `${fecha}T${rango[1]}`;
+  if (!rango) return vacio;
+  const ids = [...new Set((opts.servicios ?? []).map(Number))].filter((x) => Number.isInteger(x) && x > 0).slice(0, 20);
+  const [barberos, ocupadas, servicios] = await Promise.all([
+    env.DB.prepare('SELECT id, duracion_cita_min FROM barberos WHERE activo = 1 AND atiende = 1 ORDER BY orden, id').all<any>().then((r) => r.results),
+    env.DB.prepare(
+      `SELECT barbero_id, inicio, fin FROM citas WHERE inicio LIKE ?1 AND estado IN ${ESTADOS_VIVOS} AND (?2 IS NULL OR codigo != ?2)
+       UNION ALL SELECT barbero_id, inicio, fin FROM bloqueos WHERE inicio LIKE ?1`).bind(fecha + '%', opts.excepto ?? null).all<any>().then((r) => r.results),
+    ids.length
+      ? env.DB.prepare(`SELECT id, duracion_min FROM servicios WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<any>().then((r) => r.results)
+      : Promise.resolve([] as any[]),
+  ]);
+  const porBarbero = new Map<number, Tramo[]>();
+  for (const o of ocupadas) {
+    const l = porBarbero.get(o.barbero_id) ?? [];
+    l.push({ inicio: o.inicio, fin: o.fin || sumarMin(o.inicio, duracionBase(b)) });
+    porBarbero.set(o.barbero_id, l);
+  }
+  // Tramos del día en que se puede atender: el horario partido por el almuerzo
+  const abre = `${fecha}T${rango[0]}`, cierra = `${fecha}T${rango[1]}`;
   const alm = b.almuerzo ? (JSON.parse(b.almuerzo) as [string, string]) : null;
+  const tramos: Tramo[] = alm && `${fecha}T${alm[0]}` < cierra && `${fecha}T${alm[1]}` > abre
+    ? [{ inicio: abre, fin: `${fecha}T${alm[0]}` }, { inicio: `${fecha}T${alm[1]}`, fin: cierra }].filter((t) => t.inicio < t.fin)
+    : [{ inicio: abre, fin: cierra }];
   // El cliente reserva con anticipación mínima; el personal puede agregar hasta el último minuto
   const desde = sumarMin(hoy, opts.sinAnticipacion ? 0 : b.anticipacion_min);
-  for (let t = `${fecha}T${rango[0]}`; sumarMin(t, b.duracion_cita_min) <= cierre; t = sumarMin(t, b.duracion_cita_min)) {
-    const fin = sumarMin(t, b.duracion_cita_min);
-    if (alm && t < `${fecha}T${alm[1]}` && fin > `${fecha}T${alm[0]}`) continue; // hora de almuerzo
-    const libres = t > hoy && t >= desde ? barberos.filter((x) => !tomado.has(`${x.id}|${t}`)).map((x) => x.id) : [];
-    horas.push({ inicio: t, hora: t.slice(11), barberos: libres });
+  const duraciones: Record<number, number> = {}, pasos: Record<number, number> = {};
+  const mapa = new Map<string, Hora>();
+  for (const x of barberos) {
+    const dur = opts.duracion ? Math.min(600, Math.max(5, Math.round(opts.duracion))) : duracionCita(b, x, servicios);
+    const paso = Math.max(5, pasoDe(b, x));
+    duraciones[x.id] = dur; pasos[x.id] = paso;
+    const suyas = porBarbero.get(x.id) ?? [];
+    for (const tr of tramos) {
+      // La rejilla del barbero avanza según su paso; solo hay hora donde la cita completa cabe en el tramo
+      for (let t = tr.inicio; sumarMin(t, dur) <= tr.fin; t = sumarMin(t, paso)) {
+        const h = mapa.get(t) ?? { inicio: t, hora: t.slice(11), barberos: [], de: [] };
+        h.de.push(x.id);
+        const fin = sumarMin(t, dur);
+        if (t > hoy && t >= desde && !suyas.some((o) => o.inicio < fin && o.fin > t)) h.barberos.push(x.id);
+        mapa.set(t, h);
+      }
+    }
   }
-  return horas;
+  const horas = [...mapa.values()].sort((a, c) => (a.inicio < c.inicio ? -1 : 1));
+  return { horas, duraciones, pasos };
+}
+
+/** Horas del día con los barberos que las tienen libres. */
+export async function disponibilidad(env: Env, fecha: string, opts: { sinAnticipacion?: boolean; servicios?: number[]; duracion?: number; excepto?: string } = {}) {
+  return (await agendaDelDia(env, fecha, opts)).horas;
 }
 
 /** Nombre del negocio tal como lo puso el dueño en Configuración. */

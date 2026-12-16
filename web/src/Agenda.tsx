@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { L, api, diaTexto, hora12, minutosEntre, sumarDias } from './api';
+import { L, api, diaTexto, hora12, minutosEntre, sumarDias, sumarMin } from './api';
 import { urlComprobante } from './imagen';
 import { Aviso, Cargando, useDatos } from './ui';
 
@@ -40,15 +40,31 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
   const faltanSig = siguiente ? minutosEntre(ahora, siguiente.inicio) : 0;
   const tolVencida = siguiente && faltanSig + tol <= 0;
   const bloqueadas = new Set(datos.bloqueos.filter((x: any) => x.barbero_id === barbero).map((x: any) => x.inicio));
-  const futuras = datos.horas.filter((h: any) => h.inicio > ahora);
+  // Cada barbero tiene su propia rejilla de horarios (según la duración de sus citas)
+  const horas = datos.horas.filter((h: any) => !h.de || h.de.includes(barbero));
+  const durBase: number = datos.duraciones?.[barbero] ?? datos.barberia.duracion_cita_min;
+  const futuras = horas.filter((h: any) => h.inicio > ahora);
   const proxLibre = futuras.find((h: any) => h.barberos.includes(barbero));
   const proxBloq = futuras.find((h: any) => bloqueadas.has(h.inicio));
   const enPausa = proxBloq && (!proxLibre || proxBloq.inicio < proxLibre.inicio);
   const waTexto = (c: any) => `https://wa.me/${c.telefono}?text=${encodeURIComponent(`${c.nombre.split(' ')[0]}, te esperamos en ${datos.barberia.nombre} a las ${hora12(c.inicio.slice(11))}. Llega puntual: hay ${tol} min de tolerancia.`)}`;
 
-  const inicios = [...new Set<string>([...datos.horas.map((h: any) => h.inicio), ...citas.map((c: any) => c.inicio), ...bloqueadas as Set<string>])].sort()
+  // Tramos ocupados por citas vivas y pausas: las horas que caen dentro de uno no se listan aparte
+  const tramos = [
+    ...citas.filter((c: any) => ['agendada', 'en_atencion', 'terminada'].includes(c.estado)).map((c: any) => ({ inicio: c.inicio, fin: c.fin })),
+    ...datos.bloqueos.filter((x: any) => x.barbero_id === barbero).map((x: any) => ({ inicio: x.inicio, fin: x.fin })),
+  ].filter((t) => t.fin);
+  const tapada = (ini: string) => tramos.some((t) => t.inicio < ini && t.fin > ini);
+  const inicios = [...new Set<string>([...horas.map((h: any) => h.inicio), ...citas.map((c: any) => c.inicio), ...bloqueadas as Set<string>])].sort()
     // Las horas pasadas sin cita no se muestran
-    .filter((ini) => ini.slice(0, 13) >= ahora.slice(0, 13) || citas.some((c: any) => c.inicio === ini));
+    .filter((ini) => ini.slice(0, 13) >= ahora.slice(0, 13) || citas.some((c: any) => c.inicio === ini))
+    .filter((ini) => citas.some((c: any) => c.inicio === ini) || bloqueadas.has(ini) || !tapada(ini));
+  /** Hasta qué hora va esa fila: la cita que empieza ahí, la pausa, o un espacio libre del largo de sus citas. */
+  const finFila = (ini: string, cs: any[]) => {
+    const viva = cs.find((c: any) => c.estado !== 'no_llego' && c.fin) ?? cs.find((c: any) => c.fin);
+    if (viva) return viva.fin;
+    return datos.bloqueos.find((x: any) => x.barbero_id === barbero && x.inicio === ini)?.fin ?? sumarMin(ini, durBase);
+  };
 
   return (
     <div>
@@ -80,7 +96,8 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
           <div className="etiqueta">Siguiente cita</div>
           {siguiente ? (<>
             <div className="flex items-baseline justify-between gap-2">
-              <div className="display mt-1 min-w-0 truncate text-4xl">{siguiente.nombre}</div><div className="display shrink-0 whitespace-nowrap text-3xl text-oro">{hora12(siguiente.inicio.slice(11))}</div>
+              <div className="display mt-1 min-w-0 truncate text-4xl">{siguiente.nombre}</div><div className="shrink-0 text-right"><div className="display whitespace-nowrap text-3xl text-oro">{hora12(siguiente.inicio.slice(11))}</div>
+                {siguiente.fin && <div className="text-xs text-tenue">hasta {hora12(siguiente.fin.slice(11))}</div>}</div>
             </div>
             <div className="text-lg">{siguiente.servicios.map((s: any) => s.nombre).join(' + ')} · <b>{L(siguiente.total_l)}</b></div>
             {pago(siguiente, true)}
@@ -114,7 +131,8 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
           return (
             <li key={ini} className="rounded-xl border border-borde bg-carta p-3">
               <div className="flex items-start gap-3">
-                <div className="display w-[5.5rem] shrink-0 whitespace-nowrap text-xl text-oro">{hora12(ini.slice(11))}</div>
+                <div className="w-[5.5rem] shrink-0"><div className="display whitespace-nowrap text-xl text-oro">{hora12(ini.slice(11))}</div>
+                  <div className="text-xs text-tenue">a {hora12(finFila(ini, cs).slice(11))}</div></div>
                 <div className="min-w-0 flex-1">
                   {cs.map((c: any) => (
                     <div key={c.id} className={c.estado === 'no_llego' ? 'text-tenue' : ''}>

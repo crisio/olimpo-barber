@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
-import { DEMO, L, api, cuandoTexto, duracion, hora12, memoria, minutosEntre } from '../api';
+import { DEMO, L, api, cuandoTexto, diaTexto, duracion, hora12, memoria, minutosEntre, rangoTexto } from '../api';
 import { Aviso, Cargando, Confirmar, Logo, Pagina, SelectorHora, useDatos } from '../ui';
 import Transferencia from '../Transferencia';
 
@@ -31,7 +31,8 @@ export default function Cita() {
 
   const c = datos?.cita, ahora: string = datos?.ahora ?? '';
   const faltan = c ? minutosEntre(ahora, c.inicio) : 0;
-  const { datos: disp } = useDatos<any>(c?.estado === 'agendada' && faltan > 0 ? `/disponibilidad?fecha=${c.inicio.slice(0, 10)}` : null, 30000);
+  // Se buscan horas con la misma duración de esta cita, sin que choque consigo misma
+  const { datos: disp } = useDatos<any>(c?.estado === 'agendada' && faltan > 0 ? `/disponibilidad?fecha=${c.inicio.slice(0, 10)}${c.duracion_min ? `&duracion=${c.duracion_min}&excepto=${c.codigo}` : ''}` : null, 30000);
   const antes = c && disp?.horas.find((h: any) => h.barberos.length && h.inicio < c.inicio);
   const faseActual = !c ? '' : c.estado !== 'agendada' ? c.estado : faltan <= 0 ? 'ya' : faltan <= 60 ? 'cerca' : 'lejos';
   useEffect(() => {
@@ -119,7 +120,8 @@ export default function Cita() {
         </div>
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-borde pt-3">
           <dt className="text-tenue">Cliente</dt><dd className="text-right font-semibold">{c.nombre_publico}</dd>
-          <dt className="text-tenue">Cuándo</dt><dd className="text-right font-semibold">{cuandoTexto(c.inicio, ahora)}</dd>
+          <dt className="text-tenue">Cuándo</dt><dd className="text-right font-semibold first-letter:uppercase">{diaTexto(c.inicio.slice(0, 10), ahora.slice(0, 10))} · {rangoTexto(c.inicio, c.fin)}</dd>
+          {c.duracion_min ? (<><dt className="text-tenue">Duración</dt><dd className="text-right font-semibold">{duracion(c.duracion_min)}</dd></>) : null}
           <dt className="text-tenue">Barbero</dt><dd className="text-right font-semibold">{c.barbero}</dd>
           <dt className="text-tenue">Servicio</dt><dd className="text-right font-semibold">{servicios}</dd>
           {c.recargo_l > 0 && (<><dt className="text-tenue">Recargo</dt><dd className="text-right font-semibold">{L(c.recargo_l)}</dd></>)}
@@ -145,7 +147,9 @@ export default function Cita() {
         moviendo ? (
           <div className="mt-5">
             <h2 className="titulo text-3xl">Elige la nueva hora</h2>
-            <div className="mt-3"><SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={null} valor={nueva} onElegir={setNueva} /></div>
+            <div className="mt-3"><SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={null} valor={nueva} onElegir={(i) => setNueva(i)}
+              duracion={c.duracion_min} excepto={c.codigo} /></div>
+            {c.duracion_min ? <p className="mt-2 text-center text-sm text-tenue">Tu cita conserva su duración: {duracion(c.duracion_min)}.</p> : null}
             <button className="btn btn-secundario mt-4" disabled={!nueva} onClick={() => mover(nueva)}>Cambiar mi cita</button>
             <button className="btn btn-linea mt-2" onClick={() => { setMoviendo(false); setNueva(null); }}>Dejarla como está</button>
           </div>
@@ -168,7 +172,8 @@ export default function Cita() {
         recuperando ? (
           <div className="mt-5">
             <h2 className="titulo text-3xl">Elige tu nueva hora</h2>
-            <div className="mt-3"><SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={null} valor={nueva} onElegir={setNueva} /></div>
+            <div className="mt-3"><SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={null} valor={nueva} onElegir={(i) => setNueva(i)}
+              servicios={c.servicios.map((s: any) => s.id)} /></div>
             <button className="btn btn-primario mt-4" disabled={!nueva} onClick={recuperar}>Recuperar por {L(c.total_l + b.recargo_l)}</button>
             <p className="mt-2 text-center text-sm text-tenue">Incluye {L(b.recargo_l)} de recargo. Se paga en la barbería.</p>
           </div>
