@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ErrorApi, L, api, cuandoTexto, dispositivo, memoria } from '../api';
+import { ErrorApi, L, api, diaTexto, dispositivo, duracion, memoria, minutosEntre, rangoTexto } from '../api';
 import { Aviso, Cargando, Logo, Pagina, SelectorHora, useDatos } from '../ui';
 
 const SITEKEY = import.meta.env.VITE_TURNSTILE_SITEKEY as string | undefined;
@@ -29,6 +29,7 @@ export default function Agendar() {
   const [params] = useSearchParams();
   const [barbero, setBarbero] = useState<number | null>(Number(params.get('barbero')) || null);
   const [inicio, setInicio] = useState<string | null>(null);
+  const [fin, setFin] = useState<string | null>(null);
   const [ts, setTs] = useState('');
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -41,6 +42,11 @@ export default function Agendar() {
   const total = elegidos.reduce((t: number, s: any) => t + s.precio_l, 0);
   const telOk = tel.replace(/\D/g, '').length === 0 || tel.replace(/\D/g, '').length === 8;
   const nombreBarbero = barbero ? barberos.find((x: any) => x.id === barbero)?.nombre : 'El primero libre';
+  // Si el negocio decide la duración por servicio, se muestra lo que tarda cada uno (cuando la tiene)
+  const porServicio = !!b.duracion_por_servicio;
+  const minutosElegidos = porServicio && elegidos.length && elegidos.every((s: any) => s.duracion_min)
+    ? elegidos.reduce((t: number, s: any) => t + s.duracion_min, 0) : 0;
+  const elegirHora = (i: string | null, f?: string | null) => { setInicio(i); setFin(i ? f ?? null : null); };
 
   async function confirmar() {
     setEnviando(true); setError('');
@@ -52,7 +58,7 @@ export default function Agendar() {
       const x = e as ErrorApi;
       if (x.datos?.codigo) { memoria.guardar('ty_cita', x.datos.codigo); nav(`/c/${x.datos.codigo}`, { replace: true }); return; }
       setError(x.message);
-      if (x.estado === 409) { setInicio(null); setPaso(3); }
+      if (x.estado === 409) { elegirHora(null); setPaso(3); }
     } finally { setEnviando(false); }
   }
 
@@ -95,13 +101,13 @@ export default function Agendar() {
               return (
                 <button key={s.id} aria-pressed={on} onClick={() => setServicios(on ? servicios.filter((x) => x !== s.id) : [...servicios, s.id])}
                   className={`flex items-center justify-between rounded-2xl border p-4 text-left transition-colors ${on ? 'border-oro bg-oro/[.08]' : 'border-borde bg-carta'}`}>
-                  <div><div className="display text-2xl">{s.nombre}</div><div className="text-sm text-tenue">{s.descripcion}</div></div>
+                  <div><div className="display text-2xl">{s.nombre}</div><div className="text-sm text-tenue">{[s.descripcion, porServicio && s.duracion_min ? duracion(s.duracion_min) : ''].filter(Boolean).join(' · ')}</div></div>
                   <div className="shrink-0 pl-3 text-right"><div className="display text-2xl text-oro">{L(s.precio_l)}</div><div className="text-xs uppercase tracking-[.14em] text-tenue">{on ? '✓ Elegido' : 'Elegir'}</div></div>
                 </button>
               );
             })}
           </div>
-          <div className="mt-4 flex items-center justify-between text-lg"><span className="text-tenue">Total</span><span className="display text-3xl text-oro">{L(total)}</span></div>
+          <div className="mt-4 flex items-center justify-between text-lg"><span className="text-tenue">Total{minutosElegidos ? ` · ${duracion(minutosElegidos)}` : ''}</span><span className="display text-3xl text-oro">{L(total)}</span></div>
           <button className="btn btn-primario mt-4" disabled={!servicios.length} onClick={() => setPaso(3)}>Siguiente</button>
           <button className="btn btn-linea mt-2" onClick={() => setPaso(1)}>Atrás</button>
         </div>
@@ -122,7 +128,7 @@ export default function Agendar() {
             </div>
           )}
           <div className="mt-5">
-            <SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={barbero} valor={inicio} onElegir={setInicio} />
+            <SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={barbero} valor={inicio} onElegir={elegirHora} servicios={servicios} />
           </div>
           <button className="btn btn-primario mt-5" disabled={!inicio} onClick={() => setPaso(4)}>Siguiente</button>
           <button className="btn btn-linea mt-2" onClick={() => setPaso(2)}>Atrás</button>
@@ -135,7 +141,8 @@ export default function Agendar() {
           <div className="ticket mt-4 p-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-base">
               <dt className="text-tenue">Nombre</dt><dd className="text-right font-semibold">{nombre}</dd>
-              <dt className="text-tenue">Cuándo</dt><dd className="display text-right text-2xl first-letter:uppercase">{cuandoTexto(inicio, ahora)}</dd>
+              <dt className="text-tenue">Cuándo</dt><dd className="display text-right text-2xl first-letter:uppercase">{diaTexto(inicio.slice(0, 10), ahora.slice(0, 10))} · {rangoTexto(inicio, fin)}</dd>
+              {fin && (<><dt className="text-tenue">Duración</dt><dd className="text-right font-semibold">{duracion(minutosEntre(inicio, fin))}</dd></>)}
               <dt className="text-tenue">Barbero</dt><dd className="text-right font-semibold">{nombreBarbero}</dd>
               <dt className="text-tenue">Servicio</dt><dd className="text-right font-semibold">{elegidos.map((s: any) => s.nombre).join(' + ')}</dd>
               <dt className="text-tenue">Total</dt><dd className="display text-right text-3xl text-oro">{L(total)}</dd>
