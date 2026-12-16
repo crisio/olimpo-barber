@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
-import { L, cuandoTexto, diaSemana, diaTexto, hora12, memoria, sumarDias } from '../api';
+import { L, cuandoTexto, diaSemana, diaTexto, duracion, hora12, memoria, sumarDias } from '../api';
 import { Aviso, Cargando, Logo, Pagina, useDatos } from '../ui';
 import Transferencia from '../Transferencia';
 
@@ -36,8 +36,13 @@ export default function Inicio() {
   const viva = mia?.cita && ['agendada', 'en_atencion', 'no_llego'].includes(mia.cita.estado) && !mia.cita.recuperada;
 
   const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  // Lo que dura una cita: por servicio, según el barbero o la misma para todos
+  const durs = [...new Set<number>((datos.barberos ?? []).map((x: any) => x.duracion_cita_min || b.duracion_cita_min))].sort((x, y) => x - y);
+  const cuantoDura = b.duracion_por_servicio ? 'La duración depende de los servicios que elijas; la ves al escoger la hora.'
+    : durs.length > 1 ? `Cada cita dura de ${duracion(durs[0])} a ${duracion(durs[durs.length - 1])}, según el barbero.`
+    : `Cada cita dura ${duracion(durs[0] ?? b.duracion_cita_min)}.`;
   const pasos = [
-    `Eliges día y hora${b.anticipacion_min ? `, al menos ${b.anticipacion_min >= 60 ? `${b.anticipacion_min / 60} h` : `${b.anticipacion_min} min`} antes` : ''}. Cada cita dura ${b.duracion_cita_min} minutos.`,
+    `Eliges día y hora${b.anticipacion_min ? `, al menos ${b.anticipacion_min >= 60 ? `${b.anticipacion_min / 60} h` : `${b.anticipacion_min} min`} antes` : ''}. ${cuantoDura}`,
     `Llegas puntual: te esperamos ${b.tolerancia_min} minutos.`,
     '¿No puedes ir? Cancelas desde tu cita y la hora queda libre para alguien más.',
     `Pasados los ${b.tolerancia_min} minutos la hora se pierde; recuperarla tiene un recargo de ${L(b.recargo_l)}.`,

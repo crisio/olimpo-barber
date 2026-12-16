@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { DEMO, api, diaCorto, diaTexto, hora12, sumarDias } from './api';
+import { DEMO, api, diaCorto, diaTexto, hora12, rangoTexto, sumarDias, sumarMin } from './api';
 import { EMBLEMA } from './emblema';
 import { Marca, urlArchivo, useMarca } from './marca';
 
@@ -171,17 +171,31 @@ export function useDatos<T>(ruta: string | null, cadaMs = 0) {
   return { datos, error, recargar };
 }
 
-type Hora = { inicio: string; hora: string; barberos: number[] };
+type Hora = { inicio: string; hora: string; barberos: number[]; de?: number[] };
 /** Selector de día y hora. barbero = null significa "el primero libre". */
-export function SelectorHora({ hoy, dias, horario, barbero, valor, onElegir }: {
+/**
+ * Días y horas libres. La duración la decide el negocio: con `servicios` se piden las horas para esos servicios;
+ * con `duracion` y `excepto`, las de una cita que se mueve (conserva su duración y no choca consigo misma).
+ * `onElegir` recibe también la hora de fin cuando se sabe.
+ */
+export function SelectorHora({ hoy, dias, horario, barbero, valor, onElegir, servicios, duracion, excepto }: {
   hoy: string; dias: number; horario: Record<string, [string, string] | null>; barbero: number | null;
-  valor: string | null; onElegir: (inicio: string | null) => void;
+  valor: string | null; onElegir: (inicio: string | null, fin?: string | null) => void;
+  servicios?: number[]; duracion?: number | null; excepto?: string;
 }) {
   const fechas = Array.from({ length: dias + 1 }, (_, i) => sumarDias(hoy, i));
   const abiertas = fechas.filter((f) => horario[String(new Date(f + 'T00:00:00Z').getUTCDay())]);
   const [fecha, setFecha] = useState(valor?.slice(0, 10) ?? abiertas[0] ?? hoy);
-  const { datos } = useDatos<{ horas: Hora[] }>(`/disponibilidad?fecha=${fecha}`, 30000);
+  const extra = `${servicios?.length ? `&servicios=${servicios.join(',')}` : ''}${duracion ? `&duracion=${duracion}` : ''}${excepto ? `&excepto=${excepto}` : ''}`;
+  const { datos } = useDatos<{ horas: Hora[]; duraciones?: Record<string, number> }>(`/disponibilidad?fecha=${fecha}${extra}`, 30000);
   const libres = (h: Hora) => (barbero ? h.barberos.includes(barbero) : h.barberos.length > 0);
+  /** Hora de fin si se sabe: con barbero elegido, o si todos los libres a esa hora tardan lo mismo. */
+  const finDe = (h: Hora) => {
+    const dur = datos?.duraciones;
+    if (!dur) return null;
+    const ms = (barbero ? [barbero] : h.barberos).map((id) => dur[id]).filter(Boolean);
+    return ms.length && ms.every((m) => m === ms[0]) ? sumarMin(h.inicio, ms[0]) : null;
+  };
   useEffect(() => {
     // Si la hora elegida dejó de estar libre, se suelta
     if (valor && datos && valor.slice(0, 10) === fecha && !datos.horas.some((h) => h.inicio === valor && libres(h))) onElegir(null);
@@ -205,12 +219,14 @@ export function SelectorHora({ hoy, dias, horario, barbero, valor, onElegir }: {
         <p className="py-6 text-center text-tenue">No quedan horas libres {diaTexto(fecha, hoy)}. Prueba otro día.</p>
       ) : (
         <div className="mt-2 grid grid-cols-3 gap-2">
-          {datos.horas.map((h) => {
-            const libre = libres(h), activo = valor === h.inicio;
+          {datos.horas.filter((h) => !barbero || !h.de || h.de.includes(barbero)).map((h) => {
+            const libre = libres(h), activo = valor === h.inicio, fin = libre ? finDe(h) : null;
             return (
-              <button key={h.inicio} disabled={!libre} aria-pressed={activo} onClick={() => onElegir(h.inicio)}
-                className={`display rounded-xl border py-3 text-xl ${activo ? 'border-crema bg-crema text-fondo' : libre ? 'border-borde bg-carta' : 'border-transparent bg-carta/40 text-tenue/40 line-through'}`}>
-                {hora12(h.hora)}
+              <button key={h.inicio} disabled={!libre} aria-pressed={activo} onClick={() => onElegir(h.inicio, fin)}
+                aria-label={fin ? rangoTexto(h.inicio, fin) : hora12(h.hora)}
+                className={`rounded-xl border px-1 py-2.5 ${activo ? 'border-crema bg-crema text-fondo' : libre ? 'border-borde bg-carta' : 'border-transparent bg-carta/40 text-tenue/40 line-through'}`}>
+                <span className="display block text-xl">{hora12(h.hora)}</span>
+                {fin && <span className={`block text-[.7rem] tracking-wide ${activo ? 'text-fondo/70' : 'text-tenue'}`}>a {hora12(fin.slice(11))}</span>}
               </button>
             );
           })}

@@ -58,6 +58,14 @@ export function diaTexto(fecha: string, hoy: string, corto = false) {
   if (fecha === sumarDias(hoy, 1)) return 'mañana';
   return `${(corto ? DIAS_C : DIAS)[diaSemana(fecha)]} ${Number(fecha.slice(8))} ${MESES[Number(fecha.slice(5, 7)) - 1]}`;
 }
+export const sumarMin = (local: string, min: number) => new Date(Date.parse(local + ':00Z') + min * 60e3).toISOString().slice(0, 16);
+/** "4:00 a 4:45 p.m." (o "11:30 a.m. a 12:15 p.m." si cambia de mañana a tarde). Sin fin, solo la hora de inicio. */
+export function rangoTexto(inicio: string, fin?: string | null) {
+  const a = hora12(inicio.slice(11));
+  if (!fin) return a;
+  const b = hora12(fin.slice(11));
+  return a.slice(-4) === b.slice(-4) ? `${a.slice(0, -5)} a ${b}` : `${a} a ${b}`;
+}
 export const cuandoTexto = (inicio: string, ahora: string) => `${diaTexto(inicio.slice(0, 10), ahora.slice(0, 10))} · ${hora12(inicio.slice(11))}`;
 export function duracion(min: number) {
   if (min < 60) return `${min} min`;

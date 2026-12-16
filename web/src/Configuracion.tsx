@@ -2,17 +2,17 @@
 // logo y nombre, datos del negocio, precios, horario, equipo y usuarios con correo.
 import { ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { DEMO, L, api, hora12 } from './api';
+import { DEMO, L, api, duracion, hora12, rangoTexto } from './api';
 import { quitarImagen, subirImagen } from './imagen';
 import { aMarca, refrescarMarca, urlArchivo } from './marca';
 import { Aviso, Cargando, Carta, Confirmar, Interruptor, Logo, useDatos } from './ui';
 import { BANCOS, Cuenta, MONEDAS, OTRO, TIPOS, bancoDe } from './bancos';
 import { SelloBanco } from './Transferencia';
 
-type Seccion = 'marca' | 'negocio' | 'precios' | 'cuentas' | 'horario' | 'equipo' | 'usuarios';
+type Seccion = 'marca' | 'negocio' | 'precios' | 'cuentas' | 'horario' | 'duracion' | 'equipo' | 'usuarios';
 type Mensaje = { tono: 'verde' | 'rojo'; texto: string } | null;
 type Ctx = {
-  datos: any; b: any; nueva: boolean; conCuentas: boolean; yo: any;
+  datos: any; b: any; nueva: boolean; conCuentas: boolean; conDuracion: boolean; yo: any;
   /** Corre una acción, avisa el resultado y recarga la configuración. Devuelve lo que devolvió la acción, o null si falló. */
   correr: <T>(fn: () => Promise<T>, ok?: string | ((r: T) => string)) => Promise<T | null>;
   /** Devuelve true si se guardó. */
@@ -41,6 +41,7 @@ export default function Configuracion({ yo }: { yo: any }) {
   // Una API publicada antes de esta pantalla no guarda logo con texto, redes, usuarios ni orden
   const nueva = DEMO || (datos.version ?? 1) >= 2;
   const conCuentas = DEMO || (datos.version ?? 1) >= 3; // cuentas para transferencias
+  const conDuracion = (datos.version ?? 1) >= 5; // duración por barbero y por servicio
   const correr: Ctx['correr'] = async (fn, ok = 'Guardado.') => {
     try {
       const r = await fn();
@@ -55,7 +56,7 @@ export default function Configuracion({ yo }: { yo: any }) {
   // Se envía la barbería completa con los cambios: funciona igual con la API nueva y con la anterior
   const guardarBarberia = (cambios: object, ok?: string) =>
     correr(async () => { await api('/barberia', { ...b, ...cambios }, 'PUT'); await refrescarMarca(); return true as const; }, ok);
-  const ctx: Ctx = { datos, b, nueva, conCuentas, yo, correr, guardarBarberia, avisar: setMsj, volver: () => setSec(null) };
+  const ctx: Ctx = { datos, b, nueva, conCuentas, conDuracion, yo, correr, guardarBarberia, avisar: setMsj, volver: () => setSec(null) };
 
   const abiertos = ORDEN_DIAS.filter((i) => b.horario[i]);
   const servicios = datos.servicios.filter((s: any) => s.activo);
@@ -87,7 +88,8 @@ export default function Configuracion({ yo }: { yo: any }) {
             <Fila icono="tienda" titulo="Datos del negocio" resumen={[b.direccion, b.whatsapp_numero && 'WhatsApp', b.instagram && 'Instagram', b.facebook && 'Facebook', b.tiktok && 'TikTok'].filter(Boolean).join(' · ') || 'Dirección, WhatsApp y redes'} onClick={() => setSec('negocio')} />
             <Fila icono="precio" titulo="Precios y servicios" resumen={servicios.map((s: any) => `${s.nombre} ${L(s.precio_l)}`).join(' · ') || 'Sin servicios visibles'} onClick={() => setSec('precios')} />
             <Fila icono="banco" titulo="Cuentas para transferencias" resumen={!conCuentas ? 'Se activa al publicar la API nueva' : (b.cuentas ?? []).some((c: Cuenta) => c.activa) ? `Disponibles: ${(b.cuentas as Cuenta[]).filter((c) => c.activa).map((c) => bancoDe(c.banco, c.banco_nombre).corto).join(' · ')}` : 'Ninguna disponible todavía'} onClick={() => setSec('cuentas')} deshabilitada={!conCuentas} />
-            <Fila icono="reloj" titulo="Horario y reglas de citas" resumen={`${abiertos.length} día${abiertos.length === 1 ? '' : 's'} a la semana · citas de ${b.duracion_cita_min} min`} onClick={() => setSec('horario')} />
+            <Fila icono="reloj" titulo="Horario y reglas de citas" resumen={`${abiertos.length} día${abiertos.length === 1 ? '' : 's'} a la semana · tolerancia de ${b.tolerancia_min} min`} onClick={() => setSec('horario')} />
+            <Fila icono="duracion" titulo="Duración de las citas" resumen={resumenDuracion(datos)} onClick={() => setSec('duracion')} />
             <Fila icono="equipo" titulo="Equipo" resumen={`${datos.barberos.filter((x: any) => x.activo).length} activos · barberos y administradores`} onClick={() => setSec('equipo')} />
             <Fila icono="correo" titulo="Usuarios con correo" resumen={nueva ? 'Quién entra al panel con su correo' : 'Se activa al publicar la API nueva'} onClick={() => setSec('usuarios')} deshabilitada={!nueva} />
           </ul>
@@ -99,6 +101,7 @@ export default function Configuracion({ yo }: { yo: any }) {
       {sec === 'precios' && <SecPrecios ctx={ctx} />}
       {sec === 'cuentas' && <SecCuentas ctx={ctx} />}
       {sec === 'horario' && <SecHorario ctx={ctx} />}
+      {sec === 'duracion' && <SecDuracion ctx={ctx} />}
       {sec === 'equipo' && <SecEquipo ctx={ctx} />}
       {sec === 'usuarios' && <SecUsuarios ctx={ctx} />}
     </div>
@@ -113,6 +116,7 @@ const ICONOS: Record<string, ReactNode> = {
   reloj: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   equipo: <><circle cx="9" cy="8" r="3" /><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" /><circle cx="17.5" cy="9" r="2.5" /><path d="M16 14.6c2.8.2 5 2 5 4.9" /></>,
   correo: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
+  duracion: <><path d="M6 3h12M6 21h12" /><path d="M7 3v2a5 5 0 0 0 10 0V3" /><path d="M7 21v-2a5 5 0 0 1 10 0v2" /></>,
   banco: <><path d="M3 10l9-6 9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" /><path d="M3 20h18" /></>,
 };
 const Icono = ({ nombre, className = 'h-6 w-6' }: { nombre: string; className?: string }) => (
@@ -379,7 +383,7 @@ function SecHorario({ ctx }: { ctx: Ctx }) {
   const { b } = ctx;
   const inicial = {
     horario: b.horario as Record<string, [string, string] | null>, almuerzo: b.almuerzo as [string, string] | null,
-    duracion_cita_min: String(b.duracion_cita_min), tolerancia_min: String(b.tolerancia_min),
+    tolerancia_min: String(b.tolerancia_min),
     anticipacion_min: String(b.anticipacion_min ?? 0), dias_anticipacion: String(b.dias_anticipacion),
   };
   const [f, setF] = useState(inicial);
@@ -387,7 +391,7 @@ function SecHorario({ ctx }: { ctx: Ctx }) {
   const malos = ORDEN_DIAS.filter((i) => f.horario[i] && f.horario[i]![0] >= f.horario[i]![1]);
   const almuerzoMalo = !!f.almuerzo && f.almuerzo[0] >= f.almuerzo[1];
   const primero = ORDEN_DIAS.map((i) => f.horario[i]).find(Boolean) ?? null;
-  const numero = (k: 'duracion_cita_min' | 'tolerancia_min' | 'anticipacion_min' | 'dias_anticipacion', etiqueta: string, sufijo: string, ayuda?: string) => (
+  const numero = (k: 'tolerancia_min' | 'anticipacion_min' | 'dias_anticipacion', etiqueta: string, sufijo: string, ayuda?: string) => (
     <Campo etiqueta={etiqueta} ayuda={ayuda}>
       <div className="flex items-center gap-2">
         <input className="campo" inputMode="numeric" value={f[k]} onChange={(e) => setF({ ...f, [k]: soloDigitos(e.target.value, 4) })} />
@@ -399,7 +403,7 @@ function SecHorario({ ctx }: { ctx: Ctx }) {
   return (
     <Sub titulo="Horario y reglas" volver={ctx.volver}
       pie={<button className="btn btn-primario" disabled={igual(f, inicial) || !valido}
-        onClick={() => ctx.guardarBarberia({ ...f, duracion_cita_min: Number(f.duracion_cita_min), tolerancia_min: Number(f.tolerancia_min), anticipacion_min: Number(f.anticipacion_min), dias_anticipacion: Number(f.dias_anticipacion) }, 'Horario guardado.')}>Guardar</button>}>
+        onClick={() => ctx.guardarBarberia({ ...f, tolerancia_min: Number(f.tolerancia_min), anticipacion_min: Number(f.anticipacion_min), dias_anticipacion: Number(f.dias_anticipacion) }, 'Horario guardado.')}>Guardar</button>}>
       <Carta>
         <h3 className="titulo text-2xl">Días y horas</h3>
         <div className="mt-2 divide-y divide-borde">
@@ -440,11 +444,214 @@ function SecHorario({ ctx }: { ctx: Ctx }) {
       <Carta>
         <h3 className="titulo text-2xl">Reglas de las citas</h3>
         <div className="mt-3 grid grid-cols-2 gap-3">
-          {numero('duracion_cita_min', 'Cada cita dura', 'min')}
           {numero('tolerancia_min', 'Tolerancia de espera', 'min', 'Después, el barbero puede marcar «No llegó».')}
           {numero('anticipacion_min', 'Reservar al menos', 'min antes')}
           {numero('dias_anticipacion', 'Agendar hasta con', 'días')}
         </div>
+        <p className="mt-3 text-sm text-tenue">Cuánto dura cada cita se cambia en <b className="text-crema">Configuración → Duración de las citas</b>.</p>
+      </Carta>
+    </Sub>
+  );
+}
+
+// ---------- Duración de las citas ----------
+const MINUTOS = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 75, 90, 120];
+const RAPIDOS = [15, 30, 45, 60, 90];
+const valido = (v: number | null, max: number) => v !== null && Number.isInteger(v) && v >= 5 && v <= max;
+
+function resumenDuracion(datos: any) {
+  const b = datos.barberia;
+  const propios = datos.barberos.filter((x: any) => x.activo && x.atiende !== 0 && x.duracion_cita_min).length;
+  return [
+    `Citas de ${duracion(b.duracion_cita_min)}`,
+    b.intervalo_min ? `horarios cada ${duracion(b.intervalo_min)}` : '',
+    propios ? `${propios} barbero${propios === 1 ? '' : 's'} con la suya` : '',
+    b.duracion_por_servicio ? 'según el servicio' : '',
+  ].filter(Boolean).join(' · ');
+}
+
+/** Rejilla de horarios de un día: cada `paso` minutos, si la cita de `dur` minutos cabe antes del almuerzo o del cierre. */
+function rejilla(rango: [string, string], almuerzo: [string, string] | null, dur: number, paso: number) {
+  const m = (t: string) => { const [h, mi] = t.split(':').map(Number); return h * 60 + mi; };
+  const t = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const [abre, cierra] = [m(rango[0]), m(rango[1])];
+  const tramos = almuerzo && m(almuerzo[0]) < cierra && m(almuerzo[1]) > abre
+    ? [[abre, m(almuerzo[0])], [m(almuerzo[1]), cierra]].filter(([a, z]) => a < z) : [[abre, cierra]];
+  const r: [string, string][] = [];
+  if (dur < 5 || paso < 5) return r;
+  for (const [a, z] of tramos) for (let i = a; i + dur <= z && r.length < 200; i += paso) r.push([t(i), t(i + dur)]);
+  return r;
+}
+
+/** Lista de minutos con opción «Otra». Con `heredado`, la primera opción deja la duración de arriba. */
+function ElegirMinutos({ valor, onCambio, heredado, etiqueta, max = 240 }: {
+  valor: number | null; onCambio: (v: number | null) => void; heredado?: string; etiqueta: string; max?: number;
+}) {
+  const [otra, setOtra] = useState(valor !== null && !MINUTOS.includes(valor));
+  return (
+    <div className="flex items-center gap-2">
+      <select aria-label={etiqueta} className="campo min-w-0 flex-1 !py-2" value={otra ? 'otra' : valor ?? ''}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === 'otra') { setOtra(true); return; }
+          setOtra(false); onCambio(v ? Number(v) : null);
+        }}>
+        {heredado && <option value="">{heredado}</option>}
+        {MINUTOS.map((n) => <option key={n} value={n}>{duracion(n)}</option>)}
+        <option value="otra">Otra…</option>
+      </select>
+      {otra && (<>
+        <input aria-label={`${etiqueta} en minutos`} className="campo !w-20 text-center" inputMode="numeric" placeholder="min"
+          value={valor ?? ''} onChange={(e) => { const t = soloDigitos(e.target.value, 3); onCambio(t ? Number(t) : null); }} />
+        <span className="shrink-0 text-sm text-tenue">min</span>
+      </>)}
+      {otra && valor !== null && !valido(valor, max) && <span className="sr-only">De 5 a {max} minutos</span>}
+    </div>
+  );
+}
+
+/** Botones rápidos de minutos más «Otra». */
+function Chips({ valor, opciones, onCambio, etiqueta, primera }: {
+  valor: number | null; opciones: number[]; onCambio: (v: number | null) => void; etiqueta: string; primera?: string;
+}) {
+  const [otra, setOtra] = useState(valor !== null && !opciones.includes(valor));
+  const chip = (activo: boolean) => `pestana border px-3.5 py-2.5 ${activo ? 'border-crema bg-crema text-fondo' : 'border-borde'}`;
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={etiqueta}>
+        {primera && <button type="button" aria-pressed={!otra && valor === null} className={chip(!otra && valor === null)} onClick={() => { setOtra(false); onCambio(null); }}>{primera}</button>}
+        {opciones.map((n) => (
+          <button key={n} type="button" aria-pressed={!otra && valor === n} className={chip(!otra && valor === n)} onClick={() => { setOtra(false); onCambio(n); }}>{duracion(n)}</button>
+        ))}
+        <button type="button" aria-pressed={otra} className={chip(otra)} onClick={() => setOtra(true)}>Otra</button>
+      </div>
+      {otra && (
+        <div className="mt-3 flex items-center gap-2">
+          <input aria-label={`${etiqueta} en minutos`} className="campo !w-28 text-center" inputMode="numeric" autoFocus
+            value={valor ?? ''} onChange={(e) => { const t = soloDigitos(e.target.value, 3); onCambio(t ? Number(t) : null); }} placeholder="min" />
+          <span className="text-tenue">minutos</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SecDuracion({ ctx }: { ctx: Ctx }) {
+  const { datos, b, conDuracion } = ctx;
+  const equipo: any[] = datos.barberos.filter((x: any) => x.activo && x.atiende !== 0);
+  const servicios: any[] = datos.servicios.filter((x: any) => x.activo);
+  const inicial = {
+    general: b.duracion_cita_min as number | null,
+    intervalo: (b.intervalo_min ?? null) as number | null,
+    porServicio: !!b.duracion_por_servicio,
+    barberos: Object.fromEntries(equipo.map((x) => [x.id, (x.duracion_cita_min ?? null) as number | null])),
+    servicios: Object.fromEntries(servicios.map((x) => [x.id, (x.duracion_min ?? null) as number | null])),
+  };
+  const [f, setF] = useState(inicial);
+  const general = f.general ?? 0;
+  const malos = [
+    !valido(f.general, 240) && 'La duración general debe ser de 5 a 240 minutos.',
+    f.intervalo !== null && !valido(f.intervalo, 240) && 'Los horarios deben ir cada 5 a 240 minutos.',
+    ...equipo.map((x) => f.barberos[x.id] !== null && !valido(f.barberos[x.id], 240) && `Revisa la duración de ${x.nombre} (5 a 240 minutos).`),
+    ...(f.porServicio ? servicios.map((x) => f.servicios[x.id] !== null && !valido(f.servicios[x.id], 480) && `Revisa la duración de ${x.nombre} (5 a 480 minutos).`) : []),
+  ].filter(Boolean) as string[];
+
+  // Vista previa: el primer día abierto, con la duración general
+  const dia = ORDEN_DIAS.find((i) => b.horario[i]);
+  const muestra = dia !== undefined && valido(f.general, 240) && (f.intervalo === null || valido(f.intervalo, 240))
+    ? rejilla(b.horario[dia], b.almuerzo, general, f.intervalo ?? general) : [];
+  const conPropia = equipo.filter((x) => f.barberos[x.id] && valido(f.barberos[x.id], 240));
+
+  function guardar() {
+    if (!conDuracion) return ctx.guardarBarberia({ duracion_cita_min: f.general }, 'Duración guardada. Los horarios ya se actualizaron.');
+    return ctx.correr(() => api('/duracion', {
+      duracion_cita_min: f.general, intervalo_min: f.intervalo, duracion_por_servicio: f.porServicio,
+      barberos: equipo.map((x) => ({ id: x.id, duracion_cita_min: f.barberos[x.id] })),
+      servicios: servicios.map((x) => ({ id: x.id, duracion_min: f.servicios[x.id] })),
+    }, 'PUT'), 'Duración guardada. Los horarios ya se actualizaron.');
+  }
+
+  return (
+    <Sub titulo="Duración de citas" volver={ctx.volver}
+      pie={<>
+        {malos[0] && <p className="mb-2 text-sm text-rojo">{malos[0]}</p>}
+        <button className="btn btn-primario" disabled={igual(f, inicial) || malos.length > 0} onClick={guardar}>Guardar</button>
+      </>}>
+      <Aviso tono="info">Los cambios se aplican a las citas nuevas. <b>Las citas ya agendadas conservan su hora y su duración.</b></Aviso>
+
+      <Carta>
+        <div className="etiqueta">Para todos</div>
+        <h3 className="display mt-1 text-3xl">Cada cita dura</h3>
+        <div className="mt-3"><Chips etiqueta="Duración general" valor={f.general} opciones={RAPIDOS} onCambio={(v) => setF({ ...f, general: v })} /></div>
+        <p className="mt-3 text-sm text-tenue">Se usa para todos los barberos, salvo los que tengan su propia duración.</p>
+      </Carta>
+
+      <Carta className={conDuracion ? '' : 'opacity-60'}>
+        <div className="etiqueta">Horarios disponibles</div>
+        <h3 className="display mt-1 text-3xl">Ofrecer horarios cada</h3>
+        <div className="mt-3">
+          {conDuracion
+            ? <Chips etiqueta="Ofrecer horarios cada" valor={f.intervalo} opciones={[15, 30, 60]} primera="Lo que dura la cita" onCambio={(v) => setF({ ...f, intervalo: v })} />
+            : <p className="text-sm text-tenue">Lo que dura la cita. Para cambiarlo falta publicar la API nueva.</p>}
+        </div>
+        <p className="mt-3 text-sm text-tenue">
+          {f.intervalo === null ? 'Una cita empieza cuando termina la anterior.' : `Un cliente puede empezar cada ${duracion(f.intervalo)}; si su cita es más larga, el siguiente horario libre se corre solo.`}
+        </p>
+        {dia !== undefined && muestra.length > 0 && (
+          <div className="mt-4 rounded-xl border border-borde/70 p-3">
+            <div className="text-xs uppercase tracking-[.2em] text-tenue">Así se verán los {DIAS[dia].toLowerCase()}{conPropia.length ? ' (duración general)' : ''}</div>
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              {muestra.slice(0, 8).map(([a, z]) => <span key={a} className="whitespace-nowrap rounded-lg bg-fondo px-2 py-1.5 text-center text-[.8rem]">{rangoTexto(`2000-01-01T${a}`, `2000-01-01T${z}`)}</span>)}
+            </div>
+            {muestra.length > 8 && <div className="mt-1.5 text-center text-xs text-tenue">y {muestra.length - 8} más</div>}
+            <div className="mt-2 text-xs text-tenue">{muestra.length} horario{muestra.length === 1 ? '' : 's'} por barbero ese día.</div>
+          </div>
+        )}
+      </Carta>
+
+      <Carta className={conDuracion ? '' : 'opacity-60'}>
+        <div className="etiqueta">Por barbero</div>
+        <h3 className="display mt-1 text-3xl">Duración de cada barbero</h3>
+        <p className="mt-1 text-sm text-tenue">Si alguien trabaja a otro ritmo, ponle su propia duración. Sus horarios se arman con ella.</p>
+        {!conDuracion ? <p className="mt-3 text-sm text-tenue">Se activa al publicar la API nueva.</p> : (
+          <div className="mt-3 divide-y divide-borde">
+            {equipo.map((x) => (
+              <div key={x.id} className="py-3">
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <span className="display text-xl">{x.nombre}</span>
+                  {f.barberos[x.id] && valido(f.barberos[x.id], 240) && dia !== undefined && (
+                    <span className="truncate text-xs text-tenue">{rejilla(b.horario[dia], b.almuerzo, f.barberos[x.id]!, f.intervalo ?? f.barberos[x.id]!).slice(0, 3).map(([a]) => hora12(a)).join(', ')}…</span>
+                  )}
+                </div>
+                <ElegirMinutos etiqueta={`Duración de ${x.nombre}`} valor={f.barberos[x.id]} heredado={`Igual que la general (${general ? duracion(general) : '—'})`}
+                  onCambio={(v) => setF({ ...f, barberos: { ...f.barberos, [x.id]: v } })} />
+              </div>
+            ))}
+            {!equipo.length && <p className="py-2 text-sm text-tenue">No hay barberos que atiendan.</p>}
+          </div>
+        )}
+      </Carta>
+
+      <Carta className={conDuracion ? '' : 'opacity-60'}>
+        <div className="etiqueta">Por servicio</div>
+        <Interruptor activo={f.porServicio} deshabilitado={!conDuracion} etiqueta={<span className="display text-3xl">Según el servicio</span>}
+          detalle={f.porServicio ? 'La cita dura la suma de los servicios que elija el cliente.' : 'Apagado: todas las citas duran lo mismo, elija lo que elija.'}
+          onCambio={(v) => setF({ ...f, porServicio: v })} />
+        {conDuracion && f.porServicio && (
+          <div className="mt-2 divide-y divide-borde">
+            {servicios.map((x) => (
+              <div key={x.id} className="py-3">
+                <div className="display mb-1.5 text-xl">{x.nombre}</div>
+                <ElegirMinutos etiqueta={`Duración de ${x.nombre}`} valor={f.servicios[x.id]} max={480} heredado="La del barbero"
+                  onCambio={(v) => setF({ ...f, servicios: { ...f.servicios, [x.id]: v } })} />
+              </div>
+            ))}
+            <p className="pt-3 text-sm text-tenue">
+              Ejemplo: {servicios.slice(0, 2).map((x) => `${x.nombre} (${duracion(f.servicios[x.id] || general || 60)})`).join(' + ')}
+              {servicios.length > 1 ? ` = ${duracion(servicios.slice(0, 2).reduce((t, x) => t + (f.servicios[x.id] || general || 60), 0))}` : ''}.
+            </p>
+          </div>
+        )}
       </Carta>
     </Sub>
   );

@@ -6,7 +6,7 @@ import {
 } from '@simplewebauthn/server';
 import {
   Env, utc, ahoraLocal, sumarMin, sumarDias, minutosEntre, sha256, aleatorioHex, hashPin, pinValido,
-  codigoCorto, nombrePublico, normalizarTel, disponibilidad, ESTADOS_VIVOS, nombreNegocio,
+  codigoCorto, nombrePublico, normalizarTel, disponibilidad, agendaDelDia, duracionBase, ESTADOS_VIVOS, nombreNegocio,
 } from './lib';
 import { clavesVapid, enviarPush, guardarSuscripcion, notificarPersonal } from './push';
 import { enviarWA, ofrecerHora, procesarEntrante, firmaValida, manejarWebhook, tareasProgramadas, waConfigurado } from './whatsapp';
@@ -29,7 +29,7 @@ app.onError((e, c) => {
 });
 
 /** Sube cuando la API gana funciones que la web necesita saber si están publicadas. */
-const VERSION_API = 4; // 2: configuración desde el teléfono · 3: cuentas para transferencias · 4: comprobantes
+const VERSION_API = 5; // 2: configuración desde el teléfono · 3: cuentas para transferencias · 4: comprobantes · 5: duración de citas
 const escaparHtml = (t: string) => t.replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x]!);
 
 const err = (c: C, mensaje: string, estado: 400 | 401 | 403 | 404 | 409 | 429 = 400, extra: object = {}) =>
@@ -75,14 +75,14 @@ const personal = requiere('dueno', 'barbero');
 const dueno = requiere('dueno');
 
 // ---------- Datos públicos ----------
-const COLS_CITA_PUBLICA = `c.codigo, c.inicio, c.estado, c.nombre_publico, c.servicios, c.total_l, c.recargo_l,
+const COLS_CITA_PUBLICA = `c.codigo, c.inicio, c.fin, c.duracion_min, c.estado, c.nombre_publico, c.servicios, c.total_l, c.recargo_l,
   (c.comprobante_key IS NOT NULL) AS con_comprobante, c.comprobante_en,
   c.recuperada, c.barbero_id, b.nombre AS barbero, b.apodo AS barbero_apodo, (c.telefono IS NOT NULL) AS con_whatsapp`;
 
 async function datosBarberia(env: Env) {
   const [b, barberos, servicios] = await Promise.all([
     env.DB.prepare('SELECT * FROM barberia WHERE id = 1').first<any>(),
-    env.DB.prepare('SELECT id, nombre, apodo, foto_key, orden, activo, (pin_hash IS NOT NULL) AS con_pin, es_admin, pin_digitos, atiende, debe_cambiar_pin, telefono FROM barberos ORDER BY orden, id').all<any>(),
+    env.DB.prepare('SELECT id, nombre, apodo, foto_key, orden, activo, (pin_hash IS NOT NULL) AS con_pin, es_admin, pin_digitos, atiende, debe_cambiar_pin, telefono, duracion_cita_min FROM barberos ORDER BY orden, id').all<any>(),
     env.DB.prepare('SELECT * FROM servicios ORDER BY orden, id').all<any>(),
   ]);
   return {
@@ -122,15 +122,23 @@ app.get('/api/marca', async (c) => {
   return c.json({ ...b, version: VERSION_API }, 200, { 'cache-control': 'no-cache' });
 });
 
+/** Lista de ids en la URL ("1,2,3"). */
+const idsDe = (v?: string) => (v ?? '').split(',').map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 20);
+
+// Horarios de un día. Con ?servicios=1,2 la duración sale de esos servicios; con ?duracion=60&excepto=CODIGO, los de una cita que se mueve.
 app.get('/api/disponibilidad', async (c) => {
   const fecha = c.req.query('fecha') ?? ahoraLocal().slice(0, 10);
-  return c.json({ fecha, horas: await disponibilidad(c.env, fecha) });
+  const r = await agendaDelDia(c.env, fecha, {
+    servicios: idsDe(c.req.query('servicios')), duracion: Number(c.req.query('duracion')) || undefined,
+    excepto: (c.req.query('excepto') ?? '').toUpperCase().slice(0, 8) || undefined,
+  });
+  return c.json({ fecha, horas: r.horas, duraciones: r.duraciones });
 });
 
 app.get('/api/pantalla', async (c) => {
   const hoy = ahoraLocal().slice(0, 10);
   const citas = (await c.env.DB.prepare(
-    `SELECT c.inicio, c.estado, c.nombre_publico, b.nombre AS barbero FROM citas c JOIN barberos b ON b.id = c.barbero_id
+    `SELECT c.inicio, c.fin, c.estado, c.nombre_publico, b.nombre AS barbero FROM citas c JOIN barberos b ON b.id = c.barbero_id
      WHERE c.inicio LIKE ? AND c.estado IN ('agendada','en_atencion') ORDER BY c.inicio`).bind(hoy + '%').all()).results;
   const b = await c.env.DB.prepare('SELECT nombre, tolerancia_min FROM barberia WHERE id = 1').first<any>();
   return c.json({ barberia: b, citas, ahora: ahoraLocal() });
@@ -163,16 +171,32 @@ async function upsertCliente(env: Env, telefono: string | null, nombre: string, 
   return (await env.DB.prepare('SELECT id FROM clientes WHERE telefono = ?').bind(telefono).first<any>())?.id ?? null;
 }
 
+/** Condición SQL: el barbero ?B no tiene otra cita viva ni pausa que choque con el tramo [?I, ?F). */
+const SIN_CHOQUE = (B: string, I: string, F: string, excepto = 'NULL') => `
+  NOT EXISTS (SELECT 1 FROM citas o WHERE o.barbero_id = ${B} AND o.estado IN ${ESTADOS_VIVOS} AND (${excepto} IS NULL OR o.id != ${excepto})
+    AND ((o.fin IS NULL AND o.inicio = ${I}) OR (o.inicio < ${F} AND o.fin > ${I})))
+  AND NOT EXISTS (SELECT 1 FROM bloqueos k WHERE k.barbero_id = ${B} AND ((k.fin IS NULL AND k.inicio = ${I}) OR (k.inicio < ${F} AND k.fin > ${I})))`;
+
 /** Crea la cita validando hora libre. Devuelve {codigo} o {error}. */
 async function crearCita(env: Env, d: {
   nombre: string; telefono: string | null; consentimiento: boolean; barbero_id: number | null; servicio_ids: number[];
   inicio: string; dispositivo: string | null; origen: 'web' | 'manual'; recargo_l?: number; recuperada_de?: number;
 }): Promise<{ codigo: string } | { error: string }> {
-  const hora = (await disponibilidad(env, d.inicio.slice(0, 10), { sinAnticipacion: d.origen === 'manual' })).find((h) => h.inicio === d.inicio);
-  if (!hora) return { error: 'Esa hora no está disponible.' };
+  const ids = [...new Set(d.servicio_ids.map(Number))].filter(Boolean);
+  if (!ids.length) return { error: 'Elige al menos un servicio.' };
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(d.inicio)) return { error: 'Esa hora no está disponible.' };
+  const servicios = (await env.DB.prepare(
+    `SELECT id, nombre, precio_l FROM servicios WHERE activo = 1 AND id IN (${ids.map(() => '?').join(',')}) ORDER BY orden`)
+    .bind(...ids).all<any>()).results;
+  if (servicios.length !== ids.length) return { error: 'Servicio no válido.' };
+  // La duración depende del barbero y, si el negocio lo decide así, de los servicios elegidos
+  const dia = await agendaDelDia(env, d.inicio.slice(0, 10), { sinAnticipacion: d.origen === 'manual', servicios: ids });
+  const hora = dia.horas.find((h) => h.inicio === d.inicio);
   let barbero = d.barbero_id;
+  if (!hora || (barbero && !hora.de.includes(barbero)))
+    return { error: d.origen === 'manual' ? 'A esa hora no alcanza el tiempo para esos servicios.' : 'Esa hora no está disponible.' };
   if (barbero) {
-    if (!hora.barberos.includes(barbero)) return { error: 'Esa hora ya se ocupó. Elige otra.' };
+    if (!hora.barberos.includes(barbero)) return { error: d.origen === 'manual' ? 'Ese espacio choca con otra cita o pausa. Elige otra hora.' : 'Esa hora ya se ocupó. Elige otra.' };
   } else {
     if (!hora.barberos.length) return { error: 'Esa hora ya se ocupó. Elige otra.' };
     // "El primero libre": el barbero con menos citas ese día
@@ -182,24 +206,23 @@ async function crearCita(env: Env, d: {
     const n = (id: number) => carga.find((x) => x.barbero_id === id)?.n ?? 0;
     barbero = [...hora.barberos].sort((a, b) => n(a) - n(b))[0];
   }
-  const ids = [...new Set(d.servicio_ids.map(Number))].filter(Boolean);
-  if (!ids.length) return { error: 'Elige al menos un servicio.' };
-  const servicios = (await env.DB.prepare(
-    `SELECT id, nombre, precio_l FROM servicios WHERE activo = 1 AND id IN (${ids.map(() => '?').join(',')}) ORDER BY orden`)
-    .bind(...ids).all<any>()).results;
-  if (servicios.length !== ids.length) return { error: 'Servicio no válido.' };
+  const duracion = dia.duraciones[barbero];
+  const fin = sumarMin(d.inicio, duracion);
   const recargo = d.recargo_l ?? 0;
   const total = servicios.reduce((s, x) => s + x.precio_l, 0) + recargo;
   const cliente = await upsertCliente(env, d.telefono, d.nombre, d.consentimiento, d.inicio);
   for (let intento = 0; intento < 4; intento++) {
     const codigo = codigoCorto();
     try {
-      await env.DB.prepare(
-        `INSERT INTO citas (codigo, barbero_id, inicio, nombre, nombre_publico, telefono, cliente_id, dispositivo,
+      // Se inserta solo si nadie tomó ese espacio mientras tanto (una sola sentencia: no hay carreras)
+      const r = await env.DB.prepare(
+        `INSERT INTO citas (codigo, barbero_id, inicio, fin, duracion_min, nombre, nombre_publico, telefono, cliente_id, dispositivo,
            servicios, total_l, recargo_l, origen, recuperada_de, creado_en)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .bind(codigo, barbero, d.inicio, d.nombre, nombrePublico(d.nombre), d.telefono, cliente, d.dispositivo,
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
+         WHERE ${SIN_CHOQUE('?2', '?3', '?4')}`)
+        .bind(codigo, barbero, d.inicio, fin, duracion, d.nombre, nombrePublico(d.nombre), d.telefono, cliente, d.dispositivo,
           JSON.stringify(servicios), total, recargo, d.origen, d.recuperada_de ?? null, utc()).run();
+      if (!r.meta.changes) return { error: 'Esa hora se acaba de ocupar. Elige otra.' };
       return { codigo };
     } catch (e: any) {
       if (String(e?.message).includes('ux_cita_hora') || String(e?.message).includes('citas.barbero_id'))
@@ -271,11 +294,18 @@ app.post('/api/citas/:codigo/mover', async (c) => {
   const cita = await c.env.DB.prepare('SELECT * FROM citas WHERE codigo = ?').bind(c.req.param('codigo').toUpperCase()).first<any>();
   const ahora = ahoraLocal();
   if (!cita || cita.estado !== 'agendada' || cita.inicio <= ahora) return err(c, 'Esta cita ya no se puede cambiar.', 409);
-  const hora = (await disponibilidad(c.env, inicio.slice(0, 10))).find((h) => h.inicio === inicio);
+  // La cita conserva la duración con la que se agendó; solo cambia la hora
+  const duracion = cita.duracion_min || (await c.env.DB.prepare('SELECT duracion_cita_min FROM barberia WHERE id = 1').first<any>()).duracion_cita_min;
+  // Su propia hora actual no cuenta como ocupada (por ejemplo, al adelantarla media hora)
+  const hora = (await disponibilidad(c.env, inicio.slice(0, 10), { duracion, excepto: cita.codigo })).find((h) => h.inicio === inicio);
   if (!hora?.barberos.length) return err(c, 'Esa hora ya se ocupó. Elige otra.', 409);
   const barbero = hora.barberos.includes(cita.barbero_id) ? cita.barbero_id : hora.barberos[0];
+  const fin = sumarMin(inicio, duracion);
   try {
-    await c.env.DB.prepare('UPDATE citas SET inicio = ?, barbero_id = ?, recordatorio_enviado = 0 WHERE id = ?').bind(inicio, barbero, cita.id).run();
+    const r = await c.env.DB.prepare(
+      `UPDATE citas SET inicio = ?1, fin = ?2, duracion_min = ?3, barbero_id = ?4, recordatorio_enviado = 0
+       WHERE id = ?5 AND ${SIN_CHOQUE('?4', '?1', '?2', '?5')}`).bind(inicio, fin, duracion, barbero, cita.id).run();
+    if (!r.meta.changes) return err(c, 'Esa hora se acaba de ocupar. Elige otra.', 409);
   } catch { return err(c, 'Esa hora se acaba de ocupar. Elige otra.', 409); }
   c.executionCtx.waitUntil(ofrecerHora(c.env, cita.inicio, ahora).catch((e) => console.error('ofrecer', e)));
   c.executionCtx.waitUntil(notificarPersonal(c.env, cita.codigo, 'movida').catch((e) => console.error('aviso', e)));
@@ -524,20 +554,20 @@ app.get('/api/agenda', personal, async (c) => {
   const barbero = s.rol === 'barbero' ? s.barbero_id : Number(c.req.query('barbero')) || (propio?.atiende ? s.barbero_id : null);
   const [citas, bloqueos, horas, datos] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT c.id, c.codigo, c.barbero_id, c.inicio, c.estado, c.nombre, c.nombre_publico, c.telefono, c.servicios,
+      `SELECT c.id, c.codigo, c.barbero_id, c.inicio, c.fin, c.duracion_min, c.estado, c.nombre, c.nombre_publico, c.telefono, c.servicios,
               c.total_l, c.recargo_l, c.origen, c.llego_en, c.terminado_en, k.no_llegadas, k.visitas,
               (c.comprobante_key IS NOT NULL) AS con_comprobante, c.comprobante_en
        FROM citas c LEFT JOIN clientes k ON k.id = c.cliente_id
        WHERE c.inicio LIKE ?1 AND (?2 IS NULL OR c.barbero_id = ?2) AND c.estado != 'cancelada' ORDER BY c.inicio, c.id`)
       .bind(fecha + '%', barbero).all<any>(),
-    c.env.DB.prepare('SELECT barbero_id, inicio FROM bloqueos WHERE inicio LIKE ?1 AND (?2 IS NULL OR barbero_id = ?2)').bind(fecha + '%', barbero).all<any>(),
-    disponibilidad(c.env, fecha, { sinAnticipacion: true }),
+    c.env.DB.prepare('SELECT barbero_id, inicio, fin FROM bloqueos WHERE inicio LIKE ?1 AND (?2 IS NULL OR barbero_id = ?2)').bind(fecha + '%', barbero).all<any>(),
+    agendaDelDia(c.env, fecha, { sinAnticipacion: true }),
     datosBarberia(c.env),
   ]);
   return c.json({
     fecha, ahora: ahoraLocal(), barbero_id: barbero, ...datos,
     citas: citas.results.map((x) => ({ ...x, servicios: JSON.parse(x.servicios) })),
-    bloqueos: bloqueos.results, horas,
+    bloqueos: bloqueos.results, horas: horas.horas, duraciones: horas.duraciones, pasos: horas.pasos,
   });
 });
 
@@ -564,8 +594,12 @@ app.post('/api/citas/:id/accion', personal, async (c) => {
     await db.prepare(`UPDATE citas SET estado = 'cancelada' WHERE id = ?`).bind(cita.id).run();
     c.executionCtx.waitUntil(ofrecerHora(c.env, cita.inicio, ahora).catch((e) => console.error('ofrecer', e)));
   } else if (accion === 'deshacer' && ['en_atencion', 'no_llego'].includes(cita.estado) && !cita.recuperada) {
-    await db.prepare(`UPDATE citas SET estado = 'agendada', llego_en = NULL WHERE id = ?`).bind(cita.id).run()
-      .catch(() => { throw new Error('La hora ya fue ocupada por otra cita'); });
+    // Una cita que no llegó solo vuelve si su espacio sigue libre
+    const r = await db.prepare(`UPDATE citas SET estado = 'agendada', llego_en = NULL WHERE id = ?1
+        AND (?2 = 'en_atencion' OR ${SIN_CHOQUE('?3', '?4', '?5', '?1')})`)
+      .bind(cita.id, cita.estado, cita.barbero_id, cita.inicio, cita.fin || sumarMin(cita.inicio, cita.duracion_min || 60)).run()
+      .catch(() => ({ meta: { changes: 0 } }));
+    if (!r.meta.changes) return err(c, 'Esa hora ya la ocupó otra cita.', 409);
     if (cita.estado === 'no_llego' && cita.cliente_id) await db.prepare('UPDATE clientes SET no_llegadas = MAX(0, no_llegadas - 1) WHERE id = ?').bind(cita.cliente_id).run();
   } else {
     return err(c, 'Esa acción no aplica a esta cita.', 409);
@@ -608,9 +642,21 @@ app.post('/api/bloqueos', personal, async (c) => {
   if (d.quitar) {
     await c.env.DB.prepare('DELETE FROM bloqueos WHERE barbero_id = ? AND inicio = ?').bind(barbero, inicio).run();
   } else {
-    const ocupada = await c.env.DB.prepare(`SELECT 1 FROM citas WHERE barbero_id = ? AND inicio = ? AND estado IN ${ESTADOS_VIVOS}`).bind(barbero, inicio).first();
-    if (ocupada) return err(c, 'Esa hora ya tiene una cita.', 409);
-    await c.env.DB.prepare('INSERT OR IGNORE INTO bloqueos (barbero_id, inicio) VALUES (?, ?)').bind(barbero, inicio).run();
+    // La pausa ocupa lo mismo que una cita de ese barbero
+    const [b, x] = await Promise.all([
+      c.env.DB.prepare('SELECT duracion_cita_min, intervalo_min FROM barberia WHERE id = 1').first<any>(),
+      c.env.DB.prepare('SELECT duracion_cita_min FROM barberos WHERE id = ?').bind(barbero).first<any>(),
+    ]);
+    const fin = sumarMin(inicio, duracionBase(b, x));
+    const r = await c.env.DB.prepare(
+      `INSERT OR IGNORE INTO bloqueos (barbero_id, inicio, fin) SELECT ?1, ?2, ?3
+       WHERE NOT EXISTS (SELECT 1 FROM citas o WHERE o.barbero_id = ?1 AND o.estado IN ${ESTADOS_VIVOS}
+         AND ((o.fin IS NULL AND o.inicio = ?2) OR (o.inicio < ?3 AND o.fin > ?2)))`)
+      .bind(barbero, inicio, fin).run();
+    if (!r.meta.changes) {
+      const ya = await c.env.DB.prepare('SELECT 1 FROM bloqueos WHERE barbero_id = ? AND inicio = ?').bind(barbero, inicio).first();
+      if (!ya) return err(c, 'Esa hora ya tiene una cita.', 409);
+    }
   }
   return c.json({ ok: true });
 });
@@ -729,7 +775,9 @@ app.put('/api/barberia', dueno, async (c) => {
     poner('almuerzo', Array.isArray(d.almuerzo) && hhmm(d.almuerzo[0]) && hhmm(d.almuerzo[1]) && d.almuerzo[0] < d.almuerzo[1]
       ? JSON.stringify([d.almuerzo[0], d.almuerzo[1]]) : null);
   }
-  if (tiene('duracion_cita_min')) poner('duracion_cita_min', entero(d.duracion_cita_min, 15, 180, 60));
+  if (tiene('duracion_cita_min')) poner('duracion_cita_min', entero(d.duracion_cita_min, 5, 240, 60));
+  if (tiene('intervalo_min')) poner('intervalo_min', d.intervalo_min ? entero(d.intervalo_min, 5, 240, 60) : null);
+  if (tiene('duracion_por_servicio')) poner('duracion_por_servicio', d.duracion_por_servicio ? 1 : 0);
   if (tiene('tolerancia_min')) poner('tolerancia_min', entero(d.tolerancia_min, 0, 60, 10));
   if (tiene('recargo_l')) poner('recargo_l', Math.min(100000, Math.max(0, Math.round(Number(d.recargo_l)) || 0)));
   if (tiene('dias_anticipacion')) poner('dias_anticipacion', entero(d.dias_anticipacion, 1, 60, 14));
@@ -742,6 +790,31 @@ app.put('/api/barberia', dueno, async (c) => {
   }
 
   if (cols.length) await c.env.DB.prepare(`UPDATE barberia SET ${cols.join(', ')} WHERE id = 1`).bind(...vals).run();
+  return c.json({ ok: true });
+});
+
+// Duración de las citas: la general, cada cuánto hay horarios, por barbero y por servicio.
+// Solo cambia los horarios que se ofrecen de aquí en adelante: las citas ya agendadas conservan su hora y duración.
+app.put('/api/duracion', dueno, async (c) => {
+  const d = await cuerpo(c);
+  const minutos = (v: unknown, max: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 5 && n <= max ? n : null; };
+  const general = minutos(d.duracion_cita_min, 240);
+  if (!general) return err(c, 'La duración de las citas debe estar entre 5 y 240 minutos.');
+  const intervalo = d.intervalo_min ? minutos(d.intervalo_min, 240) : null;
+  if (d.intervalo_min && !intervalo) return err(c, 'Los horarios deben ir cada 5 a 240 minutos.');
+  const sentencias = [c.env.DB.prepare('UPDATE barberia SET duracion_cita_min = ?, intervalo_min = ?, duracion_por_servicio = ? WHERE id = 1')
+    .bind(general, intervalo, d.duracion_por_servicio ? 1 : 0)];
+  for (const x of Array.isArray(d.barberos) ? d.barberos.slice(0, 100) : []) {
+    const v = x?.duracion_cita_min ? minutos(x.duracion_cita_min, 240) : null;
+    if (x?.duracion_cita_min && !v) return err(c, 'La duración de cada barbero debe estar entre 5 y 240 minutos.');
+    sentencias.push(c.env.DB.prepare('UPDATE barberos SET duracion_cita_min = ? WHERE id = ?').bind(v, Number(x.id) || 0));
+  }
+  for (const x of Array.isArray(d.servicios) ? d.servicios.slice(0, 100) : []) {
+    const v = x?.duracion_min ? minutos(x.duracion_min, 480) : null;
+    if (x?.duracion_min && !v) return err(c, 'La duración de cada servicio debe estar entre 5 y 480 minutos.');
+    sentencias.push(c.env.DB.prepare('UPDATE servicios SET duracion_min = ? WHERE id = ?').bind(v, Number(x.id) || 0));
+  }
+  await c.env.DB.batch(sentencias);
   return c.json({ ok: true });
 });
 
