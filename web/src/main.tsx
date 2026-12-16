@@ -5,6 +5,7 @@ import './index.css';
 import Inicio from './pages/Inicio';
 import Agendar from './pages/Agendar';
 import Cita from './pages/Cita';
+import Recepcion from './pages/Recepcion';
 import Barbero from './pages/Barbero';
 import Dueno from './pages/Dueno';
 import Pantalla from './pages/Pantalla';
@@ -19,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/" element={<Inicio />} />
         <Route path="/agendar" element={<Agendar />} />
         <Route path="/c/:codigo" element={<Cita />} />
+        <Route path="/r/:codigo" element={<Recepcion />} />
         <Route path="/barbero" element={<Barbero />} />
         <Route path="/dueno" element={<Dueno />} />
         <Route path="/pantalla" element={<Pantalla />} />

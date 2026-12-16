@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { L, api, diaTexto, hora12, minutosEntre, sumarDias, sumarMin } from './api';
+import Escaner from './Escaner';
 import { urlComprobante } from './imagen';
 import { Aviso, Cargando, useDatos } from './ui';
 
@@ -14,6 +15,7 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
   const [ocupado, setOcupado] = useState(false);
   const [manual, setManual] = useState<string | null>(null);
   const [comprobante, setComprobante] = useState<any>(null);
+  const [escanear, setEscanear] = useState(false);
   /** Aviso de pago por transferencia, con botón para ver la captura que subió el cliente. */
   const pago = (c: any, grande = false) => c.con_comprobante ? (
     <button className={`mt-2 flex items-center gap-2 rounded-xl border border-verde bg-verde/15 font-semibold ${grande ? 'w-full px-4 py-3 text-lg' : 'px-3 py-1.5 text-sm'}`}
@@ -118,7 +120,10 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
             : <button className="btn btn-linea !min-h-24 flex-col !gap-0" disabled={ocupado || !proxLibre} onClick={() => bloquear(proxLibre.inicio)}>Pausa{proxLibre && <span className="whitespace-nowrap text-base">({hora12(proxLibre.hora)})</span>}</button>}
         </div>
         {siguiente && !tolVencida && <p className="mt-2 text-center text-sm text-tenue">“No llegó” se activa {tol} min después de la hora de la cita.</p>}
-        <p className="mt-1 text-center text-sm text-tenue">¿Llegó otro cliente antes? Toca “Atender ahora” en su cita de la lista. Confirma con su código.</p>
+        <button className="btn btn-linea mt-3 !min-h-16 gap-3 !border-oro !text-oro" onClick={() => setEscanear(true)}>
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M7 12h10" /></svg>
+          Escanear QR del cliente</button>
+        <p className="mt-2 text-center text-sm text-tenue">El cliente te muestra el QR de su cita y queda recibido. También sirve si llegó antes que otro.</p>
       </>)}
 
       <h2 className="titulo mt-6 text-3xl">Agenda del día</h2>
@@ -159,6 +164,7 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
         })}
       </ul>
       {comprobante && <VerComprobante cita={comprobante} onCerrar={() => setComprobante(null)} />}
+      {escanear && <Escaner onCerrar={() => setEscanear(false)} />}
       {manual && <Manual inicio={manual} barbero={barbero} servicios={datos.servicios.filter((s: any) => s.activo)} onCerrar={(ok) => { setManual(null); if (ok) recargar(); }} />}
     </div>
   );
@@ -197,7 +203,7 @@ function Manual({ inicio, barbero, servicios, onCerrar }: { inicio: string; barb
   );
 }
 
-function VerComprobante({ cita, onCerrar }: { cita: any; onCerrar: () => void }) {
+export function VerComprobante({ cita, onCerrar }: { cita: any; onCerrar: () => void }) {
   const [url, setUrl] = useState('');
   const [fallo, setFallo] = useState('');
   useEffect(() => {
