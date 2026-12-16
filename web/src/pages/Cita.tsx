@@ -27,7 +27,11 @@ export default function Cita() {
   const [moviendo, setMoviendo] = useState(false);
   const [qr, setQr] = useState('');
   const fase = useRef('');
-  useEffect(() => { QRCode.toDataURL(location.href.split('?')[0], { width: 320, margin: 1 }).then(setQr).catch(() => {}); }, [codigo]);
+  // El QR lleva a la recepción: el barbero lo escanea con su cámara, entra con su PIN si hace falta y marca que llegó
+  useEffect(() => {
+    QRCode.toDataURL(`${location.origin}${import.meta.env.BASE_URL}r/${codigo.toUpperCase()}`, { width: 480, margin: 2, errorCorrectionLevel: 'M' })
+      .then(setQr).catch(() => {});
+  }, [codigo]);
 
   const c = datos?.cita, ahora: string = datos?.ahora ?? '';
   const faltan = c ? minutosEntre(ahora, c.inicio) : 0;
@@ -130,9 +134,10 @@ export default function Cita() {
         <p className="mt-3 text-sm text-tenue">{b.nombre} · {b.direccion}{b.direccion && (<>{' · '}<a className="underline" target="_blank" rel="noopener noreferrer"
           href={b.mapa_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.nombre}, ${b.direccion}`)}`}>Cómo llegar</a></>)}</p>
         {qr && ['agendada', 'en_atencion'].includes(c.estado) && (
-          <div className="mt-3 flex items-center gap-3 border-t border-borde pt-3">
-            <img src={qr} alt={`Código QR de la cita ${c.codigo}`} className="h-24 w-24 rounded-lg bg-white p-1" />
-            <p className="text-sm text-tenue">Muestra este código o el QR al barbero cuando llegues.</p>
+          <div className="mt-3 border-t border-borde pt-4 text-center">
+            <div className="etiqueta">Al llegar</div>
+            <img src={qr} alt={`Código QR de la cita ${c.codigo}`} className="mx-auto mt-2 h-48 w-48 rounded-xl bg-white p-2" />
+            <p className="mt-2 text-sm text-tenue">Muéstrale este QR a {c.barbero}: lo escanea con la cámara de su teléfono y quedas recibido.</p>
           </div>
         )}
       </div>

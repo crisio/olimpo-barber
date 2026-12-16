@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { DEMO, api, token } from '../api';
 import Agenda from '../Agenda';
@@ -65,9 +65,12 @@ export function CambiarPin({ onListo }: { onListo: () => void }) {
   );
 }
 
-function Entrar({ onListo }: { onListo: () => void }) {
+/** Entrada del equipo: ¿quién eres? y PIN. `arriba` y `abajo` permiten darle contexto (por ejemplo, al recibir un cliente). */
+export function Entrar({ onListo, arriba, abajo, elegido }: { onListo: () => void; arriba?: ReactNode; abajo?: ReactNode; elegido?: number }) {
   const { datos } = useDatos<any>('/barberia');
-  const [quien, setQuien] = useState<any>(null);
+  // undefined: todavía no elige (se propone `elegido`, p. ej. el barbero de la cita); null: volvió a la lista
+  const [eleccion, setQuien] = useState<any>(undefined);
+  const quien = eleccion === undefined ? (datos?.personal ?? datos?.barberos ?? []).find((b: any) => b.id === elegido) ?? null : eleccion;
   const [pin, setPin] = useState('');
   const [fallo, setFallo] = useState('');
   async function probar(p: string) {
@@ -84,6 +87,7 @@ function Entrar({ onListo }: { onListo: () => void }) {
   return (
     <Pagina>
       <Logo />
+      {arriba}
       {!datos ? <Cargando /> : !quien ? (
         <div className="mt-6">
           <div className="etiqueta">Equipo</div><h1 className="display mt-1 text-4xl">¿Quién eres?</h1>
@@ -92,7 +96,7 @@ function Entrar({ onListo }: { onListo: () => void }) {
               <button key={b.id} className="btn btn-linea !min-h-20 !font-titulo !font-medium !normal-case !tracking-normal !text-2xl" onClick={() => setQuien(b)}>{b.nombre}</button>
             ))}
           </div>
-          <p className="mt-6 text-center text-sm text-tenue"><Link className="underline" to="/dueno">Soy el dueño</Link> · <Link className="underline" to="/">Inicio</Link></p>
+          {abajo ?? <p className="mt-6 text-center text-sm text-tenue"><Link className="underline" to="/dueno">Soy el dueño</Link> · <Link className="underline" to="/">Inicio</Link></p>}
         </div>
       ) : (
         <div className="mt-6">
