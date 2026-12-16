@@ -64,8 +64,8 @@ export default function Notificaciones() {
     </p>
   );
   return (
-    <section className="mb-4 rounded-2xl border-2 border-azul bg-azul/15 p-4">
-      <h2 className="titulo text-2xl">Avisos de citas nuevas</h2>
+    <section className="mb-4 rounded-2xl border border-oro bg-oro/15 p-4">
+      <h2 className="display text-3xl">Avisos de citas nuevas</h2>
       {estado === 'instalar_ios' && (
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-base">
           <li>Abre esta página en Safari y toca el botón <b>Compartir</b>.</li>
@@ -76,7 +76,7 @@ export default function Notificaciones() {
       {estado === 'bloqueadas' && <p className="mt-2">Las notificaciones están bloqueadas para este sitio. Actívalas en los ajustes del navegador y recarga la página.</p>}
       {estado === 'apagadas' && (<>
         <p className="mt-1 text-tenue">Recibe una notificación en este celular cada vez que alguien reserva, cancela o cambia su cita.</p>
-        <button className="btn btn-azul mt-3" disabled={ocupado} onClick={activar}>{ocupado ? 'Activando…' : 'Activar notificaciones'}</button>
+        <button className="btn btn-secundario mt-3" disabled={ocupado} onClick={activar}>{ocupado ? 'Activando…' : 'Activar notificaciones'}</button>
       </>)}
       {msj && <p className="mt-2 font-semibold" role="status">{msj}</p>}
     </section>

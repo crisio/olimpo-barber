@@ -21,9 +21,9 @@ export default function Barbero() {
       </div>
       {yo && (
         <div className="mt-4 flex gap-2">
-          <button aria-pressed={vista === 'agenda'} onClick={() => setVista('agenda')} className={`titulo flex-1 rounded-xl border-2 py-2 text-xl ${vista === 'agenda' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Agenda</button>
-          <button aria-pressed={vista === 'qr'} onClick={() => setVista('qr')} className={`titulo flex-1 rounded-xl border-2 py-2 text-xl ${vista === 'qr' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Mi QR</button>
-          {yo.rol === 'dueno' && <Link to="/dueno" className="titulo flex-1 rounded-xl border-2 border-azul bg-azul py-2 text-center text-xl text-white">Panel</Link>}
+          <button aria-pressed={vista === 'agenda'} onClick={() => setVista('agenda')} className={`pestana flex-1 border py-2 ${vista === 'agenda' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Agenda</button>
+          <button aria-pressed={vista === 'qr'} onClick={() => setVista('qr')} className={`pestana flex-1 border py-2 ${vista === 'qr' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Mi QR</button>
+          {yo.rol === 'dueno' && <Link to="/dueno" className="pestana flex-1 border border-oro py-2 text-center text-oro">Panel</Link>}
         </div>
       )}
       <div className="mt-4">
@@ -54,12 +54,12 @@ export function CambiarPin({ onListo }: { onListo: () => void }) {
     <Pagina>
       <Logo />
       <form className="mt-6" onSubmit={guardar}>
-        <h1 className="titulo text-5xl">Crea tu PIN</h1>
+        <div className="etiqueta">Primera vez</div><h1 className="display mt-1 text-4xl">Crea tu PIN</h1>
         <p className="mt-2 text-tenue">Entraste con un PIN temporal. Elige uno nuevo de 6 números que solo tú conozcas.</p>
         {fallo && <div className="mt-4"><Aviso>{fallo}</Aviso></div>}
         {campo('pin-nuevo', 'PIN nuevo', a, setA)}
         {campo('pin-repetir', 'Repite el PIN', b, setB)}
-        <button className="btn btn-rojo mt-6" disabled={!largoOk || b.length !== a.length}>Guardar mi PIN</button>
+        <button className="btn btn-primario mt-6" disabled={!largoOk || b.length !== a.length}>Guardar mi PIN</button>
       </form>
     </Pagina>
   );
@@ -86,26 +86,26 @@ function Entrar({ onListo }: { onListo: () => void }) {
       <Logo />
       {!datos ? <Cargando /> : !quien ? (
         <div className="mt-6">
-          <h1 className="titulo text-5xl">¿Quién eres?</h1>
+          <div className="etiqueta">Equipo</div><h1 className="display mt-1 text-4xl">¿Quién eres?</h1>
           <div className="mt-4 grid gap-3">
             {(datos.personal ?? datos.barberos).map((b: any) => (
-              <button key={b.id} className="btn btn-linea !min-h-20 !text-3xl" onClick={() => setQuien(b)}>{b.nombre}</button>
+              <button key={b.id} className="btn btn-linea !min-h-20 !font-titulo !font-medium !normal-case !tracking-normal !text-2xl" onClick={() => setQuien(b)}>{b.nombre}</button>
             ))}
           </div>
           <p className="mt-6 text-center text-sm text-tenue"><Link className="underline" to="/dueno">Soy el dueño</Link> · <Link className="underline" to="/">Inicio</Link></p>
         </div>
       ) : (
         <div className="mt-6">
-          <h1 className="titulo text-5xl">PIN de {quien.apodo || quien.nombre}</h1>
+          <div className="etiqueta">Entrada</div><h1 className="display mt-1 text-4xl">PIN de {quien.apodo || quien.nombre}</h1>
           <div className="mt-4 flex justify-center gap-3" aria-label={`${pin.length} de 6 dígitos`}>
-            {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className={`h-5 w-5 rounded-full border-2 border-crema ${i < pin.length ? 'bg-crema' : ''}`} />)}
+            {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className={`h-5 w-5 rounded-full border border-crema ${i < pin.length ? 'bg-crema' : ''}`} />)}
           </div>
           {fallo && <div className="mt-4"><Aviso>{fallo}</Aviso></div>}
           <div className="mt-5 grid grid-cols-3 gap-2" data-sin-registro>
             {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button key={d} className="btn btn-linea !min-h-20 !text-4xl" onClick={() => tecla(d)}>{d}</button>)}
-            <button className="btn btn-linea !min-h-20 !text-lg" onClick={() => { setQuien(null); setPin(''); setFallo(''); }}>Atrás</button>
+            <button className="btn btn-linea !min-h-20" onClick={() => { setQuien(null); setPin(''); setFallo(''); }}>Atrás</button>
             <button className="btn btn-linea !min-h-20 !text-4xl" onClick={() => tecla('0')}>0</button>
-            <button className="btn btn-linea !min-h-20 !text-lg" onClick={() => setPin(pin.slice(0, -1))}>Borrar</button>
+            <button className="btn btn-linea !min-h-20" onClick={() => setPin(pin.slice(0, -1))}>Borrar</button>
           </div>
           <p className="mt-4 text-center text-sm text-tenue">{DEMO ? 'En la demostración el PIN es 111111.' : '¿No tienes PIN? Pídeselo al dueño.'}</p>
         </div>

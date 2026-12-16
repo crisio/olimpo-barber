@@ -63,7 +63,7 @@ export default function Agendar() {
         <Link to="/" className="text-sm text-tenue underline">Salir</Link>
       </div>
       <div className="mt-4" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={paso} aria-label={`Paso ${paso} de 4`}>
-        <div className="h-3 overflow-hidden rounded-full bg-carta"><div className="poste h-full rounded-full transition-all" style={{ width: `${paso * 25}%` }} /></div>
+        <div className="h-1 overflow-hidden rounded-full bg-carta"><div className="h-full rounded-full bg-crema transition-all" style={{ width: `${paso * 25}%` }} /></div>
         <div className="mt-1 text-sm text-tenue">Paso {paso} de 4</div>
       </div>
 
@@ -71,7 +71,7 @@ export default function Agendar() {
 
       {paso === 1 && (
         <form className="mt-5" onSubmit={(e) => { e.preventDefault(); if (nombre.trim().length >= 2 && telOk) setPaso(2); }}>
-          <h1 className="titulo text-5xl">¿Cómo te llamas?</h1>
+          <div className="etiqueta">Tus datos</div><h1 className="display mt-1 text-4xl">¿Cómo te llamas?</h1>
           <label className="mt-5 block text-sm text-tenue" htmlFor="nombre">Nombre y apellido</label>
           <input id="nombre" className="campo mt-1" autoComplete="name" maxLength={40} value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Óscar López" />
           <label className="mt-4 block text-sm text-tenue" htmlFor="tel">WhatsApp (opcional)</label>
@@ -81,41 +81,41 @@ export default function Agendar() {
           </div>
           {!telOk && <p className="mt-1 text-sm text-rojo">El número debe tener 8 dígitos.</p>}
           <p className="mt-2 text-sm text-tenue">Solo para avisarte de tu cita. Lo borramos a los 90 días. <Link className="underline" to="/privacidad">Aviso de privacidad</Link></p>
-          <button className="btn btn-rojo mt-6" disabled={nombre.trim().length < 2 || !telOk}>Siguiente</button>
+          <button className="btn btn-primario mt-6" disabled={nombre.trim().length < 2 || !telOk}>Siguiente</button>
         </form>
       )}
 
       {paso === 2 && (
         <div className="mt-5">
-          <h1 className="titulo text-5xl">¿Qué te haces?</h1>
+          <div className="etiqueta">Servicios</div><h1 className="display mt-1 text-4xl">¿Qué te haces?</h1>
           <p className="mt-1 text-tenue">Puedes elegir más de uno.</p>
           <div className="mt-4 grid gap-3">
             {datos.servicios.map((s: any) => {
               const on = servicios.includes(s.id);
               return (
                 <button key={s.id} aria-pressed={on} onClick={() => setServicios(on ? servicios.filter((x) => x !== s.id) : [...servicios, s.id])}
-                  className={`flex items-center justify-between rounded-2xl border-2 p-4 text-left ${on ? 'border-azul bg-azul/15' : 'border-borde bg-carta'}`}>
-                  <div><div className="titulo text-3xl">{s.nombre}</div><div className="text-sm text-tenue">{s.descripcion}</div></div>
-                  <div className="text-right"><div className="titulo text-4xl">{L(s.precio_l)}</div><div className="text-sm">{on ? '✓ Elegido' : 'Tocar para elegir'}</div></div>
+                  className={`flex items-center justify-between rounded-2xl border p-4 text-left transition-colors ${on ? 'border-oro bg-oro/[.08]' : 'border-borde bg-carta'}`}>
+                  <div><div className="display text-2xl">{s.nombre}</div><div className="text-sm text-tenue">{s.descripcion}</div></div>
+                  <div className="shrink-0 pl-3 text-right"><div className="display text-2xl text-oro">{L(s.precio_l)}</div><div className="text-xs uppercase tracking-[.14em] text-tenue">{on ? '✓ Elegido' : 'Elegir'}</div></div>
                 </button>
               );
             })}
           </div>
-          <div className="mt-4 flex items-center justify-between text-lg"><span className="text-tenue">Total</span><span className="titulo text-4xl">{L(total)}</span></div>
-          <button className="btn btn-rojo mt-4" disabled={!servicios.length} onClick={() => setPaso(3)}>Siguiente</button>
+          <div className="mt-4 flex items-center justify-between text-lg"><span className="text-tenue">Total</span><span className="display text-3xl text-oro">{L(total)}</span></div>
+          <button className="btn btn-primario mt-4" disabled={!servicios.length} onClick={() => setPaso(3)}>Siguiente</button>
           <button className="btn btn-linea mt-2" onClick={() => setPaso(1)}>Atrás</button>
         </div>
       )}
 
       {paso === 3 && (
         <div className="mt-5">
-          <h1 className="titulo text-5xl">¿Cuándo y con quién?</h1>
+          <div className="etiqueta">Fecha y barbero</div><h1 className="display mt-1 text-4xl">¿Cuándo y con quién?</h1>
           {barberos.length > 1 && (
             <div className="mt-4 grid gap-2">
               {[{ id: null, nombre: 'El primero libre', apodo: 'Más horas para elegir' }, ...barberos].map((x: any) => (
                 <button key={x.id ?? 0} aria-pressed={barbero === x.id} onClick={() => setBarbero(x.id)}
-                  className={`rounded-xl border-2 px-4 py-3 text-left ${barbero === x.id ? 'border-azul bg-azul/15' : 'border-borde bg-carta'}`}>
-                  <div className="titulo text-2xl">{x.nombre}</div>
+                  className={`rounded-xl border px-4 py-3 text-left transition-colors ${barbero === x.id ? 'border-oro bg-oro/[.08]' : 'border-borde bg-carta'}`}>
+                  <div className="display text-2xl">{x.nombre}</div>
                   {x.apodo && <div className="text-sm text-tenue">{x.id ? `“${x.apodo}”` : x.apodo}</div>}
                 </button>
               ))}
@@ -124,26 +124,26 @@ export default function Agendar() {
           <div className="mt-5">
             <SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={barbero} valor={inicio} onElegir={setInicio} />
           </div>
-          <button className="btn btn-rojo mt-5" disabled={!inicio} onClick={() => setPaso(4)}>Siguiente</button>
+          <button className="btn btn-primario mt-5" disabled={!inicio} onClick={() => setPaso(4)}>Siguiente</button>
           <button className="btn btn-linea mt-2" onClick={() => setPaso(2)}>Atrás</button>
         </div>
       )}
 
       {paso === 4 && inicio && (
         <div className="mt-5">
-          <h1 className="titulo text-5xl">Confirma tu cita</h1>
+          <div className="etiqueta">Último paso</div><h1 className="display mt-1 text-4xl">Confirma tu cita</h1>
           <div className="ticket mt-4 p-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-base">
               <dt className="text-tenue">Nombre</dt><dd className="text-right font-semibold">{nombre}</dd>
-              <dt className="text-tenue">Cuándo</dt><dd className="titulo text-right text-3xl">{cuandoTexto(inicio, ahora)}</dd>
+              <dt className="text-tenue">Cuándo</dt><dd className="display text-right text-2xl first-letter:uppercase">{cuandoTexto(inicio, ahora)}</dd>
               <dt className="text-tenue">Barbero</dt><dd className="text-right font-semibold">{nombreBarbero}</dd>
               <dt className="text-tenue">Servicio</dt><dd className="text-right font-semibold">{elegidos.map((s: any) => s.nombre).join(' + ')}</dd>
-              <dt className="text-tenue">Total</dt><dd className="titulo text-right text-3xl">{L(total)}</dd>
+              <dt className="text-tenue">Total</dt><dd className="display text-right text-3xl text-oro">{L(total)}</dd>
             </dl>
           </div>
           <p className="mt-3 text-sm text-tenue">Llega puntual. Te esperamos {b.tolerancia_min} minutos; después la hora se pierde y recuperarla tiene un recargo de {L(b.recargo_l)}.</p>
           <Turnstile onToken={setTs} />
-          <button className="btn btn-rojo mt-5 !min-h-[4.5rem] !text-3xl" disabled={enviando || (!!SITEKEY && !ts)} onClick={confirmar}>
+          <button className="btn btn-primario mt-5 !min-h-[4.5rem]" disabled={enviando || (!!SITEKEY && !ts)} onClick={confirmar}>
             {enviando ? 'Reservando…' : 'Reservar mi cita'}
           </button>
           <button className="btn btn-linea mt-2" onClick={() => setPaso(3)}>Atrás</button>

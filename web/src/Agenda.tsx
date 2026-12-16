@@ -16,7 +16,7 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
   const [comprobante, setComprobante] = useState<any>(null);
   /** Aviso de pago por transferencia, con botón para ver la captura que subió el cliente. */
   const pago = (c: any, grande = false) => c.con_comprobante ? (
-    <button className={`mt-2 flex items-center gap-2 rounded-xl border-2 border-verde bg-verde/15 font-semibold ${grande ? 'w-full px-4 py-3 text-lg' : 'px-3 py-1.5 text-sm'}`}
+    <button className={`mt-2 flex items-center gap-2 rounded-xl border border-verde bg-verde/15 font-semibold ${grande ? 'w-full px-4 py-3 text-lg' : 'px-3 py-1.5 text-sm'}`}
       onClick={() => setComprobante(c)}>🧾 Pagó por transferencia · Ver captura</button>
   ) : null;
 
@@ -56,31 +56,31 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
         <div className="mb-3 flex gap-2 overflow-x-auto">
           {datos.barberos.filter((x: any) => x.activo && x.atiende !== 0).map((x: any) => (
             <button key={x.id} aria-pressed={x.id === barbero} onClick={() => setBarberoSel(x.id)}
-              className={`titulo shrink-0 rounded-xl border-2 px-4 py-2 text-xl ${x.id === barbero ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{x.apodo || x.nombre}</button>
+              className={`pestana shrink-0 border px-4 py-2 ${x.id === barbero ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{x.apodo || x.nombre}</button>
           ))}
         </div>
       )}
       <div className="flex items-center justify-between gap-2">
-        <button className="btn btn-linea !min-h-12 !w-14 !text-2xl" aria-label="Día anterior" onClick={() => setFecha(sumarDias(dia, -1))}>‹</button>
-        <button className="titulo text-3xl" onClick={() => setFecha(null)}>{diaTexto(dia, hoy)}</button>
-        <button className="btn btn-linea !min-h-12 !w-14 !text-2xl" aria-label="Día siguiente" onClick={() => setFecha(sumarDias(dia, 1))}>›</button>
+        <button className="btn btn-linea !min-h-12 !w-14" aria-label="Día anterior" onClick={() => setFecha(sumarDias(dia, -1))}>‹</button>
+        <button className="display text-3xl first-letter:uppercase" onClick={() => setFecha(null)}>{diaTexto(dia, hoy)}</button>
+        <button className="btn btn-linea !min-h-12 !w-14" aria-label="Día siguiente" onClick={() => setFecha(sumarDias(dia, 1))}>›</button>
       </div>
       {fallo && <div className="mt-3"><Aviso>{fallo}</Aviso></div>}
 
       {esHoy && (<>
-        <div className={`mt-3 rounded-2xl border-2 p-4 ${enCurso ? 'border-verde bg-verde/15' : 'border-borde bg-carta'}`}>
-          <div className="text-sm uppercase tracking-widest text-tenue">Ahora en la silla</div>
+        <div className={`mt-3 rounded-2xl border p-4 ${enCurso ? 'border-verde bg-verde/15' : 'border-borde bg-carta'}`}>
+          <div className="etiqueta">Ahora en la silla</div>
           {enCurso ? (<>
-            <div className="titulo text-5xl">{enCurso.nombre}</div>
+            <div className="display mt-1 text-5xl leading-tight">{enCurso.nombre}</div>
             <div className="text-lg">{enCurso.servicios.map((s: any) => s.nombre).join(' + ')} · <b>{L(enCurso.total_l)}</b>{enCurso.recargo_l ? ` (incluye recargo ${L(enCurso.recargo_l)})` : ''}</div>
             {pago(enCurso, true)}
-          </>) : <div className="titulo text-4xl text-tenue">Silla libre</div>}
+          </>) : <div className="display mt-1 text-4xl italic text-tenue">Silla libre</div>}
         </div>
-        <div className={`mt-2 rounded-2xl border-2 p-4 ${tolVencida ? 'border-rojo bg-rojo/15' : 'border-borde bg-carta'}`}>
-          <div className="text-sm uppercase tracking-widest text-tenue">Siguiente cita</div>
+        <div className={`mt-2 rounded-2xl border p-4 ${tolVencida ? 'border-rojo bg-rojo/15' : 'border-borde bg-carta'}`}>
+          <div className="etiqueta">Siguiente cita</div>
           {siguiente ? (<>
             <div className="flex items-baseline justify-between gap-2">
-              <div className="titulo min-w-0 truncate text-4xl">{siguiente.nombre}</div><div className="titulo shrink-0 whitespace-nowrap text-3xl">{hora12(siguiente.inicio.slice(11))}</div>
+              <div className="display mt-1 min-w-0 truncate text-4xl">{siguiente.nombre}</div><div className="display shrink-0 whitespace-nowrap text-3xl text-oro">{hora12(siguiente.inicio.slice(11))}</div>
             </div>
             <div className="text-lg">{siguiente.servicios.map((s: any) => s.nombre).join(' + ')} · <b>{L(siguiente.total_l)}</b></div>
             {pago(siguiente, true)}
@@ -88,17 +88,17 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
               {faltanSig > 0 ? `Llega en ${faltanSig} min` : tolVencida ? `Tolerancia vencida hace ${-(faltanSig + tol)} min` : `En tolerancia: quedan ${faltanSig + tol} min`}
               {siguiente.no_llegadas > 0 && <span className="text-rojo"> · ha faltado {siguiente.no_llegadas} {siguiente.no_llegadas === 1 ? 'vez' : 'veces'}</span>}
             </div>
-            {siguiente.telefono && <a className="btn btn-linea mt-3 !min-h-12 !text-lg" href={waTexto(siguiente)} target="_blank" rel="noreferrer">Avisarle por WhatsApp</a>}
-          </>) : <div className="titulo text-3xl text-tenue">No hay más citas hoy</div>}
+            {siguiente.telefono && <a className="btn btn-linea mt-3 !min-h-12" href={waTexto(siguiente)} target="_blank" rel="noreferrer">Avisarle por WhatsApp</a>}
+          </>) : <div className="display mt-1 text-3xl italic text-tenue">No hay más citas hoy</div>}
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button className="btn btn-verde !min-h-24 !text-3xl" disabled={ocupado || !siguiente || !!enCurso} onClick={() => accion(siguiente.id, 'llego')}>Llegó</button>
-          <button className="btn btn-azul !min-h-24 !text-3xl" disabled={ocupado || !enCurso} onClick={() => accion(enCurso.id, 'termine')}>Terminé</button>
-          <button className="btn btn-rojo !min-h-24 !text-3xl" disabled={ocupado || !tolVencida} onClick={() => accion(siguiente.id, 'no_llego')}>No llegó</button>
+          <button className="btn btn-exito !min-h-24" disabled={ocupado || !siguiente || !!enCurso} onClick={() => accion(siguiente.id, 'llego')}>Llegó</button>
+          <button className="btn btn-secundario !min-h-24" disabled={ocupado || !enCurso} onClick={() => accion(enCurso.id, 'termine')}>Terminé</button>
+          <button className="btn btn-alerta !min-h-24" disabled={ocupado || !tolVencida} onClick={() => accion(siguiente.id, 'no_llego')}>No llegó</button>
           {enPausa
-            ? <button className="btn btn-crema !min-h-24 flex-col !gap-0 !text-3xl" disabled={ocupado} onClick={() => bloquear(proxBloq.inicio, true)}>Volver<span className="whitespace-nowrap text-base">({hora12(proxBloq.hora)})</span></button>
-            : <button className="btn btn-crema !min-h-24 flex-col !gap-0 !text-3xl" disabled={ocupado || !proxLibre} onClick={() => bloquear(proxLibre.inicio)}>Pausa{proxLibre && <span className="whitespace-nowrap text-base">({hora12(proxLibre.hora)})</span>}</button>}
+            ? <button className="btn btn-linea !min-h-24 flex-col !gap-0" disabled={ocupado} onClick={() => bloquear(proxBloq.inicio, true)}>Volver<span className="whitespace-nowrap text-base">({hora12(proxBloq.hora)})</span></button>
+            : <button className="btn btn-linea !min-h-24 flex-col !gap-0" disabled={ocupado || !proxLibre} onClick={() => bloquear(proxLibre.inicio)}>Pausa{proxLibre && <span className="whitespace-nowrap text-base">({hora12(proxLibre.hora)})</span>}</button>}
         </div>
         {siguiente && !tolVencida && <p className="mt-2 text-center text-sm text-tenue">“No llegó” se activa {tol} min después de la hora de la cita.</p>}
         <p className="mt-1 text-center text-sm text-tenue">¿Llegó otro cliente antes? Toca “Atender ahora” en su cita de la lista. Confirma con su código.</p>
@@ -114,7 +114,7 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
           return (
             <li key={ini} className="rounded-xl border border-borde bg-carta p-3">
               <div className="flex items-start gap-3">
-                <div className="titulo w-24 shrink-0 text-2xl">{hora12(ini.slice(11))}</div>
+                <div className="display w-[5.5rem] shrink-0 whitespace-nowrap text-xl text-oro">{hora12(ini.slice(11))}</div>
                 <div className="min-w-0 flex-1">
                   {cs.map((c: any) => (
                     <div key={c.id} className={c.estado === 'no_llego' ? 'text-tenue' : ''}>
@@ -169,10 +169,10 @@ function Manual({ inicio, barbero, servicios, onCerrar }: { inicio: string; barb
           {servicios.map((s) => {
             const on = sel.includes(s.id);
             return <button type="button" key={s.id} aria-pressed={on} onClick={() => setSel(on ? sel.filter((x) => x !== s.id) : [...sel, s.id])}
-              className={`rounded-xl border-2 px-3 py-2 ${on ? 'border-azul bg-azul/20' : 'border-borde'}`}>{s.nombre} {L(s.precio_l)}</button>;
+              className={`rounded-xl border px-3 py-2 ${on ? 'border-oro bg-oro/20' : 'border-borde'}`}>{s.nombre} {L(s.precio_l)}</button>;
           })}
         </div>
-        <button className="btn btn-rojo mt-4" disabled={nombre.trim().length < 2 || !sel.length}>Guardar cita</button>
+        <button className="btn btn-primario mt-4" disabled={nombre.trim().length < 2 || !sel.length}>Guardar cita</button>
         <button type="button" className="btn btn-linea mt-2" onClick={() => onCerrar(false)}>Cerrar</button>
       </form>
     </div>
@@ -192,7 +192,7 @@ function VerComprobante({ cita, onCerrar }: { cita: any; onCerrar: () => void })
     <div className="fixed inset-0 z-50 flex flex-col bg-black/90" role="dialog" aria-modal="true" aria-label={`Comprobante de ${cita.nombre}`}>
       <div className="flex items-center justify-between gap-3 border-b border-borde bg-carta px-4 py-3">
         <div className="min-w-0"><div className="truncate font-semibold">{cita.nombre} · {L(cita.total_l)}</div><div className="text-sm text-tenue">Comprobante{cuando ? ` subido el ${cuando}` : ''} · {cita.codigo}</div></div>
-        <button className="btn btn-linea !min-h-11 !w-auto shrink-0 !text-lg" onClick={onCerrar}>Cerrar</button>
+        <button className="btn btn-linea !min-h-11 !w-auto shrink-0" onClick={onCerrar}>Cerrar</button>
       </div>
       <div className="flex-1 overflow-auto p-3">
         {fallo ? <Aviso>{fallo}</Aviso> : url ? <img src={url} alt={`Captura del pago de ${cita.nombre}`} className="mx-auto max-w-full rounded-xl" /> : <Cargando />}

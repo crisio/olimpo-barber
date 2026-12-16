@@ -67,7 +67,7 @@ export default function Configuracion({ yo }: { yo: any }) {
         </div>
       )}
       {!conCuentas && (
-        <div className="mb-4"><Aviso tono="azul">
+        <div className="mb-4"><Aviso tono="info">
           <b>Falta publicar la API nueva.</b>{' '}
           {nueva ? 'Las cuentas para transferencias se activan al publicarla.'
             : 'Mientras tanto se guardan precios, servicios, horario, equipo, nombre, dirección y logo. Los textos del logo, las redes, el orden, los usuarios con correo y las cuentas para transferencias se activan al publicarla.'}
@@ -126,7 +126,7 @@ function Fila({ icono, titulo, resumen, onClick, deshabilitada }: { icono: strin
   return (
     <li>
       <button className={`flex min-h-[4.5rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-borde/40 ${deshabilitada ? 'opacity-50' : ''}`} onClick={onClick} disabled={deshabilitada}>
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-azul/20 text-azul"><Icono nombre={icono} /></span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-oro/20 text-oro"><Icono nombre={icono} /></span>
         <span className="min-w-0 flex-1"><span className="block text-lg font-semibold">{titulo}</span><span className="block truncate text-sm text-tenue">{resumen}</span></span>
         <span className="text-tenue"><Flecha /></span>
       </button>
@@ -159,8 +159,8 @@ function Campo({ etiqueta, ayuda, children }: { etiqueta: ReactNode; ayuda?: Rea
   );
 }
 
-const Insignia = ({ children, tono = 'tenue' }: { children: ReactNode; tono?: 'tenue' | 'azul' | 'rojo' | 'verde' }) => {
-  const c = { tenue: 'border-borde text-tenue', azul: 'border-azul/60 text-azul', rojo: 'border-rojo/60 text-rojo', verde: 'border-verde/60 text-verde' }[tono];
+const Insignia = ({ children, tono = 'tenue' }: { children: ReactNode; tono?: 'tenue' | 'info' | 'rojo' | 'verde' }) => {
+  const c = { tenue: 'border-borde text-tenue', info: 'border-oro/50 text-oro', rojo: 'border-rojo/60 text-rojo', verde: 'border-verde/60 text-verde' }[tono];
   return <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${c}`}>{children}</span>;
 };
 
@@ -168,7 +168,7 @@ const soloDigitos = (v: string, max: number) => v.replace(/\D/g, '').slice(0, ma
 const igual = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Botón para elegir una imagen de la galería o tomar una foto. */
-function ElegirImagen({ texto, onArchivo, ocupado, clase = 'btn btn-azul' }: { texto: string; onArchivo: (f: File) => void; ocupado: boolean; clase?: string }) {
+function ElegirImagen({ texto, onArchivo, ocupado, clase = 'btn btn-secundario' }: { texto: string; onArchivo: (f: File) => void; ocupado: boolean; clase?: string }) {
   return (
     <label className={`${clase} cursor-pointer ${ocupado ? 'pointer-events-none opacity-50' : ''}`}>
       {ocupado ? 'Subiendo…' : texto}
@@ -200,7 +200,7 @@ function SecMarca({ ctx }: { ctx: Ctx }) {
   }
   return (
     <Sub titulo="Logo y nombre" volver={ctx.volver}
-      pie={<button className="btn btn-rojo" disabled={!cambiado || f.nombre.trim().length < 2} onClick={() => ctx.guardarBarberia(f, 'Nombre y logo guardados.')}>Guardar</button>}>
+      pie={<button className="btn btn-primario" disabled={!cambiado || f.nombre.trim().length < 2} onClick={() => ctx.guardarBarberia(f, 'Nombre y logo guardados.')}>Guardar</button>}>
       <Carta>
         <div className="text-sm text-tenue">Así se ve</div>
         <div className="mt-3 rounded-xl border border-borde bg-fondo px-4 py-6"><Logo grande marca={vista} /></div>
@@ -211,7 +211,7 @@ function SecMarca({ ctx }: { ctx: Ctx }) {
         <p className="mt-1 text-sm text-tenue">Elige el logo desde tu galería. Queda mejor en PNG con fondo transparente. El tamaño se ajusta solo.</p>
         <div className="mt-3 grid gap-2">
           <ElegirImagen texto={b.logo_key ? 'Cambiar logo' : 'Subir logo'} ocupado={subiendo} onArchivo={subir} />
-          {b.logo_key && <button className="btn btn-linea !text-lg" onClick={() => setQuitar(true)}>Quitar y usar el emblema original</button>}
+          {b.logo_key && <button className="btn btn-linea" onClick={() => setQuitar(true)}>Quitar y usar el emblema original</button>}
         </div>
         {b.logo_key && (
           <div className="mt-3 border-t border-borde pt-3">
@@ -255,7 +255,7 @@ function SecNegocio({ ctx }: { ctx: Ctx }) {
   const soloNueva = nueva ? undefined : 'Se activa al publicar la API nueva.';
   return (
     <Sub titulo="Datos del negocio" volver={ctx.volver}
-      pie={<button className="btn btn-rojo" disabled={igual(f, inicial) || !telOk} onClick={() => ctx.guardarBarberia(f, 'Datos del negocio guardados.')}>Guardar</button>}>
+      pie={<button className="btn btn-primario" disabled={igual(f, inicial) || !telOk} onClick={() => ctx.guardarBarberia(f, 'Datos del negocio guardados.')}>Guardar</button>}>
       <Carta>
         <div className="grid gap-4">
           <Campo etiqueta="Bienvenida (opcional)" ayuda={soloNueva ?? 'Una o dos frases que aparecen en la página de inicio.'}>
@@ -307,13 +307,13 @@ function SecPrecios({ ctx }: { ctx: Ctx }) {
       ))}
       {agregar
         ? <TarjetaServicio s={{ nombre: '', descripcion: '', precio_l: '', activo: 1 }} ctx={ctx} onListo={() => setAgregar(false)} />
-        : <button className="btn btn-azul" onClick={() => setAgregar(true)}>+ Agregar servicio</button>}
+        : <button className="btn btn-secundario" onClick={() => setAgregar(true)}>+ Agregar servicio</button>}
       <Carta>
         <h3 className="titulo text-2xl">Recargo por recuperar</h3>
         <p className="mt-1 text-sm text-tenue">Lo paga quien perdió su hora por no llegar y quiere tomar otra.</p>
         <div className="mt-3 flex items-center gap-2">
           <PrecioCampo valor={recargo} onCambio={setRecargo} etiqueta="Recargo en lempiras" />
-          <button className="btn btn-linea !w-auto !text-lg" disabled={recargo === '' || Number(recargo) === b.recargo_l}
+          <button className="btn btn-linea !w-auto" disabled={recargo === '' || Number(recargo) === b.recargo_l}
             onClick={() => ctx.guardarBarberia({ recargo_l: Number(recargo) }, 'Recargo guardado.')}>Guardar</button>
         </div>
       </Carta>
@@ -323,7 +323,7 @@ function SecPrecios({ ctx }: { ctx: Ctx }) {
 
 function PrecioCampo({ valor, onCambio, etiqueta }: { valor: string; onCambio: (v: string) => void; etiqueta: string }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center rounded-[.9rem] border-2 border-borde bg-fondo focus-within:border-azul">
+    <div className="flex min-w-0 flex-1 items-center rounded-[.9rem] border border-borde bg-fondo focus-within:border-oro">
       <span className="titulo pl-4 text-2xl text-tenue">L</span>
       <input aria-label={etiqueta} className="titulo w-full min-w-0 bg-transparent px-2 py-2 text-right text-4xl outline-none" inputMode="numeric" enterKeyHint="done"
         value={valor} onChange={(e) => onCambio(soloDigitos(e.target.value, 6))} onFocus={(e) => e.target.select()} placeholder="0" />
@@ -343,7 +343,7 @@ function TarjetaServicio({ s, ctx, onSubir, onBajar, onListo }: { s: any; ctx: C
     if (r && nuevo) onListo?.();
   }
   return (
-    <section className={`rounded-2xl border bg-carta p-4 ${nuevo ? 'border-azul' : 'border-borde'} ${x.activo ? '' : 'opacity-70'}`}>
+    <section className={`rounded-2xl border bg-carta p-4 ${nuevo ? 'border-oro' : 'border-borde'} ${x.activo ? '' : 'opacity-70'}`}>
       {nuevo && <h3 className="titulo mb-3 text-2xl">Nuevo servicio</h3>}
       <div className="flex items-center gap-2">
         <input aria-label="Nombre del servicio" className="campo titulo min-w-0 flex-[1.3] !text-2xl" maxLength={40} value={x.nombre} placeholder="Nombre"
@@ -355,14 +355,14 @@ function TarjetaServicio({ s, ctx, onSubir, onBajar, onListo }: { s: any; ctx: C
       {!nuevo && (
         <div className="mt-2 flex items-center gap-2">
           <div className="flex-1"><Interruptor activo={!!x.activo} onCambio={(v) => setX({ ...x, activo: v ? 1 : 0 })} etiqueta="Visible" /></div>
-          {onSubir && <button className="h-11 w-11 rounded-xl border-2 border-borde text-xl" aria-label={`Subir ${s.nombre}`} onClick={onSubir}>↑</button>}
-          {onBajar && <button className="h-11 w-11 rounded-xl border-2 border-borde text-xl" aria-label={`Bajar ${s.nombre}`} onClick={onBajar}>↓</button>}
+          {onSubir && <button className="h-11 w-11 rounded-xl border border-borde text-xl" aria-label={`Subir ${s.nombre}`} onClick={onSubir}>↑</button>}
+          {onBajar && <button className="h-11 w-11 rounded-xl border border-borde text-xl" aria-label={`Bajar ${s.nombre}`} onClick={onBajar}>↓</button>}
         </div>
       )}
       {(nuevo || !igual(x, inicial)) && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button className="btn btn-linea !min-h-12 !text-lg" onClick={() => (nuevo ? onListo?.() : setX(inicial))}>{nuevo ? 'Cancelar' : 'Deshacer'}</button>
-          <button className="btn btn-rojo !min-h-12 !text-lg" disabled={!valido} onClick={guardar}>{nuevo ? 'Agregar' : 'Guardar'}</button>
+          <button className="btn btn-linea !min-h-12" onClick={() => (nuevo ? onListo?.() : setX(inicial))}>{nuevo ? 'Cancelar' : 'Deshacer'}</button>
+          <button className="btn btn-primario !min-h-12" disabled={!valido} onClick={guardar}>{nuevo ? 'Agregar' : 'Guardar'}</button>
         </div>
       )}
       {!nuevo && ctx.nueva && igual(x, inicial) && (
@@ -398,7 +398,7 @@ function SecHorario({ ctx }: { ctx: Ctx }) {
   const valido = !malos.length && !almuerzoMalo && Object.values(f).every((v) => v !== '');
   return (
     <Sub titulo="Horario y reglas" volver={ctx.volver}
-      pie={<button className="btn btn-rojo" disabled={igual(f, inicial) || !valido}
+      pie={<button className="btn btn-primario" disabled={igual(f, inicial) || !valido}
         onClick={() => ctx.guardarBarberia({ ...f, duracion_cita_min: Number(f.duracion_cita_min), tolerancia_min: Number(f.tolerancia_min), anticipacion_min: Number(f.anticipacion_min), dias_anticipacion: Number(f.dias_anticipacion) }, 'Horario guardado.')}>Guardar</button>}>
       <Carta>
         <h3 className="titulo text-2xl">Días y horas</h3>
@@ -421,7 +421,7 @@ function SecHorario({ ctx }: { ctx: Ctx }) {
           })}
         </div>
         {primero && (
-          <button className="btn btn-linea mt-2 !min-h-12 !text-lg" onClick={() => setF({ ...f, horario: Object.fromEntries(Object.entries(f.horario).map(([k, v]) => [k, v ? [...primero] as [string, string] : null])) })}>
+          <button className="btn btn-linea mt-2 !min-h-12" onClick={() => setF({ ...f, horario: Object.fromEntries(Object.entries(f.horario).map(([k, v]) => [k, v ? [...primero] as [string, string] : null])) })}>
             Usar {hora12(primero[0])} a {hora12(primero[1])} en todos los días abiertos
           </button>
         )}
@@ -485,7 +485,7 @@ function SecEquipo({ ctx }: { ctx: Ctx }) {
                 <span className="block truncate text-lg font-semibold">{x.nombre}{x.apodo ? <span className="font-normal text-tenue"> “{x.apodo}”</span> : null}</span>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {yo.barbero_id === x.id && <Insignia tono="verde">Tú</Insignia>}
-                  {x.es_admin ? <Insignia tono="azul">Administrador</Insignia> : null}
+                  {x.es_admin ? <Insignia tono="info">Administrador</Insignia> : null}
                   {x.atiende === 0 ? <Insignia>No atiende clientes</Insignia> : <Insignia>Barbero</Insignia>}
                   {!x.activo && <Insignia tono="rojo">Inactivo</Insignia>}
                   {!x.con_pin && <Insignia tono="rojo">Sin PIN</Insignia>}
@@ -503,7 +503,7 @@ function SecEquipo({ ctx }: { ctx: Ctx }) {
           </li>
         ))}
       </ul>
-      <button className="btn btn-azul" onClick={() => setEditando({ nombre: '', apodo: '', activo: 1, atiende: 1, es_admin: 0 })}>+ Agregar persona</button>
+      <button className="btn btn-secundario" onClick={() => setEditando({ nombre: '', apodo: '', activo: 1, atiende: 1, es_admin: 0 })}>+ Agregar persona</button>
       <p className="text-sm text-tenue">El orden de la lista es el orden en que los clientes ven a los barberos al agendar.</p>
     </Sub>
   );
@@ -542,7 +542,7 @@ function EditarPersona({ x, ctx, esYo, onVolver, onCreado }: { x: any; ctx: Ctx;
   }
   return (
     <Sub titulo={nuevo ? 'Nueva persona' : x.nombre} volver={onVolver} atras="Equipo"
-      pie={<button className="btn btn-rojo" disabled={!cambiado || !valido} onClick={guardar}>{nuevo ? 'Agregar' : 'Guardar'}</button>}>
+      pie={<button className="btn btn-primario" disabled={!cambiado || !valido} onClick={guardar}>{nuevo ? 'Agregar' : 'Guardar'}</button>}>
       {!nuevo && (
         <Carta>
           <div className="flex items-center gap-4">
@@ -588,7 +588,7 @@ function EditarPersona({ x, ctx, esYo, onVolver, onCreado }: { x: any; ctx: Ctx;
         </div>
         {necesitaPin && <p className="mt-2 text-sm text-rojo">Un administrador necesita PIN. Escríbele uno arriba.</p>}
       </Carta>
-      {!nuevo && !esYo && ctx.nueva && <button className="btn btn-linea !text-lg !text-rojo" onClick={() => setBorrar(true)}>Eliminar a {x.nombre}</button>}
+      {!nuevo && !esYo && ctx.nueva && <button className="btn btn-linea !text-rojo" onClick={() => setBorrar(true)}>Eliminar a {x.nombre}</button>}
       {borrar && <Confirmar titulo={`¿Eliminar a ${x.nombre}?`} texto="Solo se puede si nunca tuvo citas. Si ya tuvo, apaga «Activo» para que ya no aparezca ni pueda entrar." si="Sí, eliminar"
         onNo={() => setBorrar(false)} onSi={async () => { setBorrar(false); if (await ctx.correr(() => api(`/barberos/${x.id}`, undefined, 'DELETE'), `${x.nombre} eliminado.`)) onVolver(); }} />}
     </Sub>
@@ -622,11 +622,11 @@ function SecUsuarios({ ctx }: { ctx: Ctx }) {
                 <span className={`block truncate ${u.nombre ? 'text-sm text-tenue' : 'font-semibold'}`}>{u.email}</span>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {u.yo && <Insignia tono="verde">Tú</Insignia>}
-                  {u.principal && <Insignia tono="azul">Principal</Insignia>}
+                  {u.principal && <Insignia tono="info">Principal</Insignia>}
                   {u.passkeys > 0 && <Insignia>Face ID activo</Insignia>}
                 </span>
               </span>
-              {u.id && !u.principal && !u.yo && <button className="shrink-0 rounded-xl border-2 border-borde px-3 py-2 text-sm font-semibold text-rojo" onClick={() => setQuitar(u)}>Quitar</button>}
+              {u.id && !u.principal && !u.yo && <button className="shrink-0 rounded-xl border border-borde px-3 py-2 text-sm font-semibold text-rojo" onClick={() => setQuitar(u)}>Quitar</button>}
             </li>
           ))}
         </ul>
@@ -636,7 +636,7 @@ function SecUsuarios({ ctx }: { ctx: Ctx }) {
           <h3 className="titulo text-2xl">Dar acceso a alguien</h3>
           <Campo etiqueta="Nombre (opcional)"><input className="campo" maxLength={40} value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej. Socio, contador" /></Campo>
           <Campo etiqueta="Correo"><input className="campo" type="email" inputMode="email" autoCapitalize="none" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="correo@ejemplo.com" /></Campo>
-          <button className="btn btn-rojo" disabled={!valido}>Dar acceso</button>
+          <button className="btn btn-primario" disabled={!valido}>Dar acceso</button>
         </form>
       </Carta>
       <p className="text-sm text-tenue">Para el personal que entra con PIN, ve a <b>Equipo</b>.</p>
@@ -652,7 +652,7 @@ function Opciones<T extends string>({ valor, opciones, onCambio, etiqueta }: { v
     <div role="radiogroup" aria-label={etiqueta} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${opciones.length}, minmax(0, 1fr))` }}>
       {opciones.map(([v, t]) => (
         <button key={v} type="button" role="radio" aria-checked={valor === v} onClick={() => onCambio(v)}
-          className={`min-h-12 rounded-xl border-2 px-2 text-base font-semibold ${valor === v ? 'border-azul bg-azul/20' : 'border-borde'}`}>{t}</button>
+          className={`min-h-12 rounded-xl border px-2 text-base font-semibold ${valor === v ? 'border-oro bg-oro/20' : 'border-borde'}`}>{t}</button>
       ))}
     </div>
   );
@@ -739,7 +739,7 @@ function SecCuentas({ ctx }: { ctx: Ctx }) {
           </button>
         </li>
       )))}
-      <button className="btn btn-azul" disabled={cuentas.length >= 40} onClick={() => setEditando({ c: vacia(OTRO), nueva: true })}>+ Otro banco o segunda cuenta</button>
+      <button className="btn btn-secundario" disabled={cuentas.length >= 40} onClick={() => setEditando({ c: vacia(OTRO), nueva: true })}>+ Otro banco o segunda cuenta</button>
       {disponibles.length > 0 && <p className="text-center text-sm text-tenue"><Link className="underline" to="/">Ver cómo las ven tus clientes</Link></p>}
     </Sub>
   );
@@ -761,7 +761,7 @@ function EditarCuenta({ c, nueva, titular, onVolver, onGuardar, onBorrar }: {
   };
   return (
     <Sub titulo={banco.clave === OTRO && !f.banco_nombre ? 'Nueva cuenta' : banco.nombre} volver={onVolver} atras="Cuentas"
-      pie={<button className="btn btn-rojo" disabled={!valido || (!nueva && igual(f, c))} onClick={() => onGuardar({ ...f, numero: f.numero.trim(), banco_nombre: f.banco === OTRO ? f.banco_nombre.trim() : '' })}>Guardar</button>}>
+      pie={<button className="btn btn-primario" disabled={!valido || (!nueva && igual(f, c))} onClick={() => onGuardar({ ...f, numero: f.numero.trim(), banco_nombre: f.banco === OTRO ? f.banco_nombre.trim() : '' })}>Guardar</button>}>
       <Carta>
         <Interruptor activo={f.activa} onCambio={(v) => setF({ ...f, activa: v })} etiqueta={<b>Disponible</b>}
           detalle={f.activa ? 'Tus clientes la ven y pueden transferir aquí.' : 'No disponible: queda guardada y los clientes no la ven.'} />
@@ -805,7 +805,7 @@ function EditarCuenta({ c, nueva, titular, onVolver, onGuardar, onBorrar }: {
           </Campo>
         </div>
       </Carta>
-      {onBorrar && <button className="btn btn-linea !text-lg !text-rojo" onClick={() => setBorrar(true)}>Borrar los datos de esta cuenta</button>}
+      {onBorrar && <button className="btn btn-linea !text-rojo" onClick={() => setBorrar(true)}>Borrar los datos de esta cuenta</button>}
       {borrar && <Confirmar titulo="¿Borrar esta cuenta?" texto={`${banco.nombre}${f.numero ? ` · ${f.numero}` : ''}. Si solo quieres que los clientes no la vean, apaga «Disponible».`} si="Sí, borrar"
         onNo={() => setBorrar(false)} onSi={() => { setBorrar(false); onBorrar?.(); }} />}
     </Sub>
