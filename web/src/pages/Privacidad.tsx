@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Logo, Pagina, Poste } from '../ui';
+import { Logo, Pagina } from '../ui';
 import { useMarca } from '../marca';
 
 export default function Privacidad() {
@@ -7,7 +7,6 @@ export default function Privacidad() {
   return (
     <Pagina>
       <Logo />
-      <Poste className="mt-4" />
       <h1 className="titulo mt-5 text-5xl">Aviso de privacidad</h1>
       <div className="mt-4 grid gap-4 text-base leading-relaxed">
         <p><b>Usamos tu nombre para llamarte y tu teléfono solo para avisarte. No lo compartimos ni lo mostramos en pantallas.</b></p>
@@ -19,7 +18,7 @@ export default function Privacidad() {
         <p><b>Quién lo ve.</b> Solo el personal de {nombre}. No vendemos ni compartimos tus datos con nadie.</p>
         <p><b>Tus derechos.</b> Puedes pedir que corrijamos o borremos tus datos en cualquier momento, en la barbería o por WhatsApp.</p>
       </div>
-      <Link to="/" className="btn btn-crema mt-8">Volver al inicio</Link>
+      <Link to="/" className="btn btn-primario mt-8">Volver al inicio</Link>
     </Pagina>
   );
 }

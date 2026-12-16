@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { DEMO, L, api, cuandoTexto, duracion, hora12, memoria, minutosEntre } from '../api';
-import { Aviso, Cargando, Confirmar, Logo, Pagina, Poste, SelectorHora, useDatos } from '../ui';
+import { Aviso, Cargando, Confirmar, Logo, Pagina, SelectorHora, useDatos } from '../ui';
 import Transferencia from '../Transferencia';
 
 function avisar() {
@@ -41,7 +41,7 @@ export default function Cita() {
 
   if (error && !datos) return (
     <Pagina><Logo /><div className="mt-6"><Aviso>{error.message}</Aviso></div>
-      <Link to="/" className="btn btn-crema mt-4" onClick={() => memoria.guardar('ty_cita', null)}>Ir al inicio</Link></Pagina>
+      <Link to="/" className="btn btn-primario mt-4" onClick={() => memoria.guardar('ty_cita', null)}>Ir al inicio</Link></Pagina>
   );
   if (!c) return <Pagina><Logo /><Cargando /></Pagina>;
   const b = datos.barberia;
@@ -67,13 +67,12 @@ export default function Cita() {
     } catch (e: any) { setFallo(e.message); setNueva(null); }
   }
 
-  const tono = c.estado === 'agendada' ? (faltan <= 0 ? 'bg-rojo text-white' : faltan <= 60 ? 'bg-azul text-white' : 'bg-carta') :
-    c.estado === 'en_atencion' ? 'bg-verde text-white' : 'bg-carta';
+  const tono = c.estado === 'agendada' ? (faltan <= 0 ? '!border-rojo/70 bg-rojo/10' : faltan <= 60 ? '!border-oro/60 bg-oro/[.06]' : 'bg-carta') :
+    c.estado === 'en_atencion' ? '!border-verde/70 bg-verde/10' : 'bg-carta';
 
   return (
     <Pagina>
       <Logo />
-      <Poste className="mt-4" />
       {fallo && <div className="mt-4"><Aviso>{fallo}</Aviso></div>}
       {params.get('nueva') && c.estado === 'agendada' && (
         <div className="mt-4"><Aviso tono="verde"><b>¡Listo, {c.nombre_publico}!</b> Tu cita quedó reservada. Guarda esta pantalla.</Aviso></div>
@@ -81,55 +80,55 @@ export default function Cita() {
 
       <section className={`mt-4 rounded-2xl border border-borde p-5 text-center ${tono}`} aria-live="polite">
         {c.estado === 'agendada' && faltan > 60 && (<>
-          <div className="text-sm uppercase tracking-widest opacity-80">Tu cita con {c.barbero}</div>
-          <div className="titulo mt-2 text-6xl">{cuandoTexto(c.inicio, ahora).replace(' · ', ' ')}</div>
+          <div className="etiqueta">Tu cita con {c.barbero}</div>
+          <div className="display mt-3 text-5xl leading-tight first-letter:uppercase">{cuandoTexto(c.inicio, ahora).replace(' · ', ' ')}</div>
           <div className="mt-2 text-lg">Faltan ≈ {duracion(faltan)}</div>
         </>)}
         {c.estado === 'agendada' && faltan > 0 && faltan <= 60 && (<>
-          <div className="titulo text-5xl">¡Ya casi, ve saliendo!</div>
-          <div className="titulo mt-2 text-7xl">{hora12(c.inicio.slice(11))}</div>
+          <div className="etiqueta">Ya casi</div><div className="display mt-2 text-4xl">Ve saliendo</div>
+          <div className="display mt-2 text-7xl text-oro">{hora12(c.inicio.slice(11))}</div>
           <div className="mt-2 text-lg">Faltan {duracion(faltan)} · {c.barbero} te espera</div>
           <div className="mt-2 text-sm opacity-90">Llega puntual: después de {b.tolerancia_min} min pierdes la hora y recuperarla cuesta {L(b.recargo_l)} más.</div>
         </>)}
         {c.estado === 'agendada' && faltan <= 0 && (<>
-          <div className="titulo text-5xl">Tu hora ya empezó</div>
-          <div className="titulo mt-2 text-7xl">{tolerancia > 0 ? `${tolerancia} min` : 'Tiempo agotado'}</div>
+          <div className="display text-4xl">Tu hora ya empezó</div>
+          <div className="display mt-2 text-6xl text-oro">{tolerancia > 0 ? `${tolerancia} min` : 'Tiempo agotado'}</div>
           <div className="mt-2 text-lg">{tolerancia > 0 ? `de tolerancia. Avísale a ${c.barbero} cuando llegues.` : `Pasaron los ${b.tolerancia_min} min de tolerancia.`}</div>
-          <div className="mt-2 rounded-xl bg-black/25 px-3 py-2 font-semibold">{tolerancia > 0 ? `Si pasas de ${b.tolerancia_min} min pierdes la hora, y recuperarla cuesta ${L(b.recargo_l)} más.` : `Vas tarde: si pierdes la hora, recuperarla cuesta ${L(b.recargo_l)} más.`}</div>
+          <div className="mt-3 rounded-xl border border-rojo/40 px-3 py-2 text-sm">{tolerancia > 0 ? `Si pasas de ${b.tolerancia_min} min pierdes la hora, y recuperarla cuesta ${L(b.recargo_l)} más.` : `Vas tarde: si pierdes la hora, recuperarla cuesta ${L(b.recargo_l)} más.`}</div>
         </>)}
-        {c.estado === 'en_atencion' && (<><div className="titulo text-6xl">Estás en la silla</div><div className="mt-2 text-lg">{c.barbero} te está atendiendo.</div></>)}
-        {c.estado === 'terminada' && (<><div className="titulo text-6xl">¡Gracias, {c.nombre_publico}!</div><div className="mt-2 text-lg text-tenue">Te esperamos en tu próximo corte.</div></>)}
-        {c.estado === 'cancelada' && (<><div className="titulo text-5xl">Cita cancelada</div><div className="mt-2 text-lg text-tenue">La hora quedó libre para alguien más.</div></>)}
+        {c.estado === 'en_atencion' && (<><div className="display text-5xl">Estás en la silla</div><div className="mt-2 text-lg">{c.barbero} te está atendiendo.</div></>)}
+        {c.estado === 'terminada' && (<><div className="display text-5xl">Gracias, <span className="cursiva">{c.nombre_publico}</span></div><div className="mt-2 text-lg text-tenue">Te esperamos en tu próximo corte.</div></>)}
+        {c.estado === 'cancelada' && (<><div className="display text-5xl">Cita cancelada</div><div className="mt-2 text-lg text-tenue">La hora quedó libre para alguien más.</div></>)}
         {c.estado === 'no_llego' && (<>
-          <div className="titulo text-5xl text-rojo">Perdiste tu hora</div>
+          <div className="display text-5xl text-rojo">Perdiste tu hora</div>
           <div className="mt-2 text-lg">Pasaron los {b.tolerancia_min} minutos de tolerancia.</div>
           {!c.recuperada && <div className="mt-1 text-tenue">Puedes recuperarla en otra hora con un recargo de {L(b.recargo_l)}.</div>}
         </>)}
       </section>
 
       {c.estado === 'agendada' && (
-        <div className="mt-3 h-3 overflow-hidden rounded-full bg-carta" aria-hidden="true">
-          <div className="poste poste-anim h-full rounded-full" style={{ width: `${Math.min(100, Math.max(6, 100 - (faltan / 180) * 100))}%` }} />
+        <div className="mt-3 h-1 overflow-hidden rounded-full bg-carta" aria-hidden="true">
+          <div className="h-full rounded-full bg-oro" style={{ width: `${Math.min(100, Math.max(6, 100 - (faltan / 180) * 100))}%` }} />
         </div>
       )}
 
       <div className="ticket mt-4 p-4">
         <div className="flex items-baseline justify-between">
-          <span className="text-sm uppercase tracking-widest text-tenue">Código</span>
-          <span className="titulo text-4xl tracking-widest">{c.codigo}</span>
+          <span className="etiqueta">Código</span>
+          <span className="display text-4xl tracking-[.18em]">{c.codigo}</span>
         </div>
-        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t-2 border-dashed border-borde pt-3">
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-borde pt-3">
           <dt className="text-tenue">Cliente</dt><dd className="text-right font-semibold">{c.nombre_publico}</dd>
           <dt className="text-tenue">Cuándo</dt><dd className="text-right font-semibold">{cuandoTexto(c.inicio, ahora)}</dd>
           <dt className="text-tenue">Barbero</dt><dd className="text-right font-semibold">{c.barbero}</dd>
           <dt className="text-tenue">Servicio</dt><dd className="text-right font-semibold">{servicios}</dd>
           {c.recargo_l > 0 && (<><dt className="text-tenue">Recargo</dt><dd className="text-right font-semibold">{L(c.recargo_l)}</dd></>)}
-          <dt className="text-tenue">Total</dt><dd className="titulo text-right text-3xl">{L(c.total_l)}</dd>
+          <dt className="text-tenue">Total</dt><dd className="display text-right text-3xl text-oro">{L(c.total_l)}</dd>
         </dl>
         <p className="mt-3 text-sm text-tenue">{b.nombre} · {b.direccion}{b.direccion && (<>{' · '}<a className="underline" target="_blank" rel="noopener noreferrer"
           href={b.mapa_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.nombre}, ${b.direccion}`)}`}>Cómo llegar</a></>)}</p>
         {qr && ['agendada', 'en_atencion'].includes(c.estado) && (
-          <div className="mt-3 flex items-center gap-3 border-t-2 border-dashed border-borde pt-3">
+          <div className="mt-3 flex items-center gap-3 border-t border-borde pt-3">
             <img src={qr} alt={`Código QR de la cita ${c.codigo}`} className="h-24 w-24 rounded-lg bg-white p-1" />
             <p className="text-sm text-tenue">Muestra este código o el QR al barbero cuando llegues.</p>
           </div>
@@ -137,9 +136,9 @@ export default function Cita() {
       </div>
 
       {antes && !moviendo && (
-        <div className="mt-4 rounded-2xl border-2 border-verde bg-verde/15 p-4">
+        <div className="mt-4 rounded-2xl border border-verde bg-verde/15 p-4">
           <div className="font-semibold">Hay una hora libre antes que la tuya</div>
-          <button className="btn btn-verde mt-2" onClick={() => mover(antes.inicio)}>Adelantar a las {hora12(antes.hora)}</button>
+          <button className="btn btn-exito mt-2" onClick={() => mover(antes.inicio)}>Adelantar a las {hora12(antes.hora)}</button>
         </div>
       )}
       {c.estado === 'agendada' && faltan > 0 && (
@@ -147,7 +146,7 @@ export default function Cita() {
           <div className="mt-5">
             <h2 className="titulo text-3xl">Elige la nueva hora</h2>
             <div className="mt-3"><SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={null} valor={nueva} onElegir={setNueva} /></div>
-            <button className="btn btn-azul mt-4" disabled={!nueva} onClick={() => mover(nueva)}>Cambiar mi cita</button>
+            <button className="btn btn-secundario mt-4" disabled={!nueva} onClick={() => mover(nueva)}>Cambiar mi cita</button>
             <button className="btn btn-linea mt-2" onClick={() => { setMoviendo(false); setNueva(null); }}>Dejarla como está</button>
           </div>
         ) : <button className="btn btn-linea mt-4" onClick={() => setMoviendo(true)}>Cambiar hora</button>
@@ -156,7 +155,7 @@ export default function Cita() {
       {c.estado === 'agendada' && wa && (
         c.con_whatsapp
           ? <a href={wa} className="btn btn-linea mt-4">Escribir a la barbería por WhatsApp</a>
-          : <><a href={wa} className="btn btn-verde mt-4">Confirmar por WhatsApp</a>
+          : <><a href={wa} className="btn btn-exito mt-4">Confirmar por WhatsApp</a>
               <p className="mt-2 text-center text-sm text-tenue">Se abre tu WhatsApp con un mensaje listo para la barbería. Envíalo y te recordamos la cita por ahí.</p></>
       )}
 
@@ -170,15 +169,15 @@ export default function Cita() {
           <div className="mt-5">
             <h2 className="titulo text-3xl">Elige tu nueva hora</h2>
             <div className="mt-3"><SelectorHora hoy={ahora.slice(0, 10)} dias={b.dias_anticipacion} horario={b.horario} barbero={null} valor={nueva} onElegir={setNueva} /></div>
-            <button className="btn btn-rojo mt-4" disabled={!nueva} onClick={recuperar}>Recuperar por {L(c.total_l + b.recargo_l)}</button>
+            <button className="btn btn-primario mt-4" disabled={!nueva} onClick={recuperar}>Recuperar por {L(c.total_l + b.recargo_l)}</button>
             <p className="mt-2 text-center text-sm text-tenue">Incluye {L(b.recargo_l)} de recargo. Se paga en la barbería.</p>
           </div>
-        ) : <button className="btn btn-rojo mt-4" onClick={() => setRecuperando(true)}>Recuperar mi cita (+{L(b.recargo_l)})</button>
+        ) : <button className="btn btn-primario mt-4" onClick={() => setRecuperando(true)}>Recuperar mi cita (+{L(b.recargo_l)})</button>
       )}
 
       {['terminada', 'cancelada'].includes(c.estado) || (c.estado === 'no_llego' && c.recuperada)
-        ? <Link to="/agendar" className="btn btn-rojo mt-4" onClick={() => memoria.guardar('ty_cita', null)}>Agendar otra cita</Link> : null}
-      {c.estado === 'agendada' && <button className="btn btn-linea mt-6 !text-lg text-tenue" onClick={() => setDialogo(true)}>Cancelar mi cita</button>}
+        ? <Link to="/agendar" className="btn btn-primario mt-4" onClick={() => memoria.guardar('ty_cita', null)}>Agendar otra cita</Link> : null}
+      {c.estado === 'agendada' && <button className="btn btn-linea mt-6 text-tenue" onClick={() => setDialogo(true)}>Cancelar mi cita</button>}
 
       <p className="mt-8 text-center text-xs text-tenue">Usamos tu nombre para llamarte y tu teléfono solo para avisarte. No lo compartimos ni lo mostramos en pantallas.</p>
       {dialogo && <Confirmar titulo="¿Cancelar tu cita?" texto={`Se libera tu hora del ${cuandoTexto(c.inicio, ahora)}.`} si="Sí, cancelar" onSi={cancelar} onNo={() => setDialogo(false)} />}

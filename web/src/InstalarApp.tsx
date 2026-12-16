@@ -105,8 +105,8 @@ export default function InstalarApp() {
               <button className="-mr-1 -mt-1 h-9 w-9 shrink-0 rounded-full text-2xl leading-none text-tenue" aria-label="Cerrar" onClick={luego}>×</button>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <button className="btn btn-linea !min-h-12 !text-lg" onClick={luego}>Ahora no</button>
-              <button className="btn btn-rojo !min-h-12 !text-lg" onClick={instalar}>{p === 'app-interna' ? 'Cómo instalar' : 'Instalar'}</button>
+              <button className="btn btn-linea !min-h-12" onClick={luego}>Ahora no</button>
+              <button className="btn btn-primario !min-h-12" onClick={instalar}>{p === 'app-interna' ? 'Cómo instalar' : 'Instalar'}</button>
             </div>
           </section>
         </div>
@@ -129,8 +129,8 @@ const MAS = <><circle cx="5" cy="12" r="1.4" fill="currentColor" /><circle cx="1
 function Muestra({ icono, texto, derecha }: { icono?: ReactNode; texto: string; derecha?: boolean }) {
   return (
     <div className={`mx-auto mt-4 flex w-full max-w-xs items-center gap-3 rounded-xl bg-white px-4 py-3 text-[#111] shadow-lg ${derecha ? 'justify-end' : ''}`}>
-      {!derecha && icono && <span className="text-azul">{icono}</span>}
-      <span className={`text-lg ${derecha ? 'font-semibold text-azul' : ''}`}>{texto}</span>
+      {!derecha && icono && <span className="text-oro">{icono}</span>}
+      <span className={`text-lg ${derecha ? 'font-semibold text-oro' : ''}`}>{texto}</span>
       {derecha && icono}
     </div>
   );
@@ -199,22 +199,22 @@ function Guia({ plataforma: p, nombre, icono, onCerrar, onListo }: { plataforma:
       <div className="w-full max-w-sm rounded-3xl border border-borde bg-carta p-5 text-center">
         <img src={icono} alt="" className="mx-auto h-16 w-16 rounded-2xl bg-fondo object-contain" />
         <div className="mt-3 flex justify-center gap-2" aria-hidden="true">
-          {lista.map((_, k) => <span key={k} className={`h-2 rounded-full transition-all ${k === i ? 'w-8 bg-rojo' : 'w-2 bg-borde'}`} />)}
+          {lista.map((_, k) => <span key={k} className={`h-2 rounded-full transition-all ${k === i ? 'w-8 bg-oro' : 'w-2 bg-borde'}`} />)}
         </div>
         <div className="mt-3 text-sm uppercase tracking-widest text-tenue">{lista.length > 1 ? `Paso ${i + 1} de ${lista.length}` : 'Un paso'}</div>
         <h2 className="titulo mt-1 text-4xl" aria-live="polite">{paso.titulo}</h2>
         <p className="mt-2 text-base text-tenue">{paso.texto}</p>
         {paso.muestra}
         {p === 'app-interna' && (
-          <button className="btn btn-linea mt-4 !min-h-12 !text-lg" onClick={copiarEnlace}>{copiado ? '✓ Enlace copiado' : 'Copiar el enlace'}</button>
+          <button className="btn btn-linea mt-4 !min-h-12" onClick={copiarEnlace}>{copiado ? '✓ Enlace copiado' : 'Copiar el enlace'}</button>
         )}
         <div className="mt-5 grid grid-cols-2 gap-2">
           {i > 0
-            ? <button className="btn btn-linea !min-h-12 !text-lg" onClick={() => setI(i - 1)}>Atrás</button>
-            : <button className="btn btn-linea !min-h-12 !text-lg" onClick={onCerrar}>Cerrar</button>}
+            ? <button className="btn btn-linea !min-h-12" onClick={() => setI(i - 1)}>Atrás</button>
+            : <button className="btn btn-linea !min-h-12" onClick={onCerrar}>Cerrar</button>}
           {ultimo
-            ? <button className="btn btn-rojo !min-h-12 !text-lg" onClick={onListo}>Entendido</button>
-            : <button className="btn btn-rojo !min-h-12 !text-lg" onClick={() => setI(i + 1)}>Siguiente</button>}
+            ? <button className="btn btn-primario !min-h-12" onClick={onListo}>Entendido</button>
+            : <button className="btn btn-primario !min-h-12" onClick={() => setI(i + 1)}>Siguiente</button>}
         </div>
       </div>
     </div>

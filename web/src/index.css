@@ -1,29 +1,59 @@
 @import "tailwindcss";
 
+/* Olimpo Barber Club: negro, marfil y un solo acento dorado. Serif clásica para títulos y una sans fina para leer. */
 @theme {
-  --color-fondo: #0d0f14;
-  --color-carta: #171a22;
-  --color-borde: #2a2f3b;
-  --color-crema: #f3ead7;
-  --color-tenue: #9aa1b2;
-  --color-rojo: #e23a3a;
-  --color-azul: #2f6bff;
-  --color-verde: #1fa971;
-  --font-titulo: "Barlow Condensed", "Arial Narrow", sans-serif;
-  --font-sans: "Barlow", system-ui, sans-serif;
-  --font-marca: "Playfair Display", Didot, "Bodoni MT", Georgia, serif;
+  --color-fondo: #0a0a0a;
+  --color-carta: #131211;
+  --color-borde: #2a2724;
+  --color-crema: #f2ece0;
+  --color-tenue: #9b958a;
+  --color-oro: #c9a96a;
+  --color-rojo: #b5534b;
+  --color-verde: #4f8a6c;
+  --font-titulo: "Cormorant Garamond", "Cormorant", Georgia, serif;
+  --font-sans: "Jost", system-ui, sans-serif;
+  --font-marca: "Cormorant Garamond", Georgia, serif;
+  /* Los tamaños grandes se usan casi solo en títulos: la serif en mayúsculas es más ancha que la letra anterior */
+  --text-3xl: 1.7rem;
+  --text-3xl--line-height: 1.1;
+  --text-4xl: 2rem;
+  --text-4xl--line-height: 1.05;
+  --text-5xl: 2.45rem;
+  --text-5xl--line-height: 1;
+  --text-6xl: 2.9rem;
+  --text-6xl--line-height: 1;
+  --text-7xl: 3.5rem;
+  --text-7xl--line-height: 1;
 }
 
-html, body { background: var(--color-fondo); color: var(--color-crema); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
-body { min-height: 100dvh; }
-.marca { font-family: var(--font-marca); font-weight: 500; letter-spacing: .04em; }
-.titulo { font-family: var(--font-titulo); font-weight: 800; text-transform: uppercase; letter-spacing: .02em; line-height: .95; }
-/* Franjas de poste de barbero */
-.poste {
-  background: repeating-linear-gradient(135deg, var(--color-rojo) 0 12px, var(--color-crema) 12px 24px, var(--color-azul) 24px 36px, var(--color-crema) 36px 48px);
+html, body { background: var(--color-fondo); color: var(--color-crema); font-family: var(--font-sans); font-weight: 400; -webkit-tap-highlight-color: transparent; }
+body {
+  min-height: 100dvh;
+  /* Un brillo cálido muy suave arriba, como en el cartel */
+  background-image: radial-gradient(ellipse 120% 55% at 50% -8%, #1d1a15 0%, rgba(10, 10, 10, 0) 62%);
+  background-repeat: no-repeat;
+  -webkit-font-smoothing: antialiased;
 }
-.poste-anim { background-size: 68px 68px; animation: poste 1.6s linear infinite; }
-@keyframes poste { to { background-position: 68px 0; } }
+::selection { background: var(--color-oro); color: #0a0a0a; }
+
+.marca { font-family: var(--font-marca); font-weight: 600; letter-spacing: .06em; }
+.titulo { font-family: var(--font-titulo); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; line-height: 1.02; font-variant-numeric: lining-nums; }
+/* Cifras y frases grandes en serif, sin mayúsculas forzadas (la hora de la cita, los precios) */
+.display { font-family: var(--font-titulo); font-weight: 500; letter-spacing: .01em; line-height: 1; font-variant-numeric: lining-nums; }
+/* Rótulo pequeño en mayúsculas muy espaciadas, en dorado */
+.etiqueta { font-family: var(--font-sans); font-weight: 500; font-size: .72rem; text-transform: uppercase; letter-spacing: .32em; color: var(--color-oro); }
+.cursiva { font-family: var(--font-titulo); font-style: italic; font-weight: 400; }
+
+/* Pestañas: mayúsculas finas y espaciadas; la activa en marfil */
+.pestana { font-family: var(--font-sans); font-weight: 500; font-size: .74rem; text-transform: uppercase; letter-spacing: .2em; border-radius: 999px; }
+
+/* Cargando: tres puntos que respiran */
+.puntos { display: flex; justify-content: center; gap: .55rem; }
+.puntos span { width: .45rem; height: .45rem; border-radius: 999px; background: var(--color-oro); animation: respirar 1.2s ease-in-out infinite; }
+.puntos span:nth-child(2) { animation-delay: .2s; }
+.puntos span:nth-child(3) { animation-delay: .4s; }
+@keyframes respirar { 0%, 100% { opacity: .2; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+
 /* Aviso de instalar la app: la tarjeta sube y la flecha señala el botón del navegador */
 .aparecer { animation: aparecer .35s ease-out; }
 @keyframes aparecer { from { transform: translateY(110%); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -31,22 +61,34 @@ body { min-height: 100dvh; }
 .senalar-arriba { animation: senalar-arriba 1s ease-in-out infinite; }
 @keyframes senalar-abajo { 50% { transform: translateY(12px); } }
 @keyframes senalar-arriba { 50% { transform: translateY(-12px); } }
-@media (prefers-reduced-motion: reduce) { .poste-anim, .aparecer, .senalar-abajo, .senalar-arriba { animation: none; } }
-.ticket { border: 2px dashed var(--color-borde); border-radius: 1rem; background: var(--color-carta); }
-.btn { font-family: var(--font-titulo); font-weight: 800; text-transform: uppercase; letter-spacing: .04em; border-radius: 1rem;
-  min-height: 3.5rem; padding: .75rem 1.25rem; font-size: 1.35rem; width: 100%; display: flex; align-items: center; justify-content: center; gap: .5rem; text-align: center;
-  transition: transform .08s, opacity .15s; cursor: pointer; }
-.btn:active { transform: scale(.98); }
-.btn:disabled { opacity: .35; cursor: not-allowed; }
-.btn-rojo { background: var(--color-rojo); color: #fff; }
-.btn-azul { background: var(--color-azul); color: #fff; }
-.btn-verde { background: var(--color-verde); color: #fff; }
-.btn-crema { background: var(--color-crema); color: #0d0f14; }
-.btn-linea { background: transparent; color: var(--color-crema); border: 2px solid var(--color-borde); }
-.campo { width: 100%; background: #0d0f14; border: 2px solid var(--color-borde); border-radius: .9rem; padding: .85rem 1rem; font-size: 1.1rem; color: var(--color-crema); }
-.campo:focus { outline: none; border-color: var(--color-azul); }
-button:focus-visible, a:focus-visible { outline: 3px solid var(--color-azul); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .puntos span, .aparecer, .senalar-abajo, .senalar-arriba { animation: none; } }
+
+.ticket { border: 1px solid var(--color-borde); border-radius: 1.25rem; background: var(--color-carta); }
+
+.btn { font-family: var(--font-sans); font-weight: 500; text-transform: uppercase; letter-spacing: .16em; border-radius: .85rem;
+  min-height: 3.5rem; padding: .75rem 1.25rem; font-size: .95rem; width: 100%; display: flex; align-items: center; justify-content: center; gap: .5rem; text-align: center;
+  transition: transform .08s, opacity .15s, background-color .2s, border-color .2s; cursor: pointer; }
+.btn:active { transform: scale(.985); }
+.btn:disabled { opacity: .3; cursor: not-allowed; }
+/* Principal: marfil con texto negro */
+.btn-primario { background: var(--color-crema); color: #0a0a0a; }
+/* Secundario: contorno marfil */
+.btn-secundario { background: transparent; color: var(--color-crema); border: 1px solid rgba(242, 236, 224, .55); }
+.btn-linea { background: transparent; color: var(--color-crema); border: 1px solid var(--color-borde); }
+.btn-exito { background: #23352c; color: var(--color-crema); border: 1px solid #3c5c4b; }
+.btn-alerta { background: #3a1f1c; color: var(--color-crema); border: 1px solid #6b3732; }
+
+.campo { width: 100%; background: #0d0c0b; border: 1px solid var(--color-borde); border-radius: .85rem; padding: .9rem 1rem; font-size: 1.05rem; color: var(--color-crema); }
+.campo::placeholder { color: #5f5a53; }
+.campo:focus { outline: none; border-color: var(--color-oro); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--color-oro); outline-offset: 2px; }
+
+/* El logo subido suele venir sobre fondo negro: así su fondo se funde con la página */
+.logo-oscuro { mix-blend-mode: lighten; }
+/* En papel blanco el logo claro se invierte a negro limpio */
+.logo-claro { filter: invert(1) contrast(1.1); }
+
 @media print {
-  html, body { background: #fff; color: #000; }
+  html, body { background: #fff; color: #000; background-image: none; }
   .no-imprimir { display: none !important; }
 }

@@ -8,7 +8,7 @@ import Configuracion from '../Configuracion';
 import CompartirQR, { urlPublica } from '../CompartirQR';
 import { CambiarPin } from './Barbero';
 import Notificaciones from '../Notificaciones';
-import { Aviso, Carta, Cargando, Logo, Pagina, Poste, useDatos } from '../ui';
+import { Aviso, Carta, Cargando, Logo, Pagina, useDatos } from '../ui';
 
 const PESTANAS = ['Panel', 'Agenda', 'Configuración', 'Clientes', 'WhatsApp', 'Actividad', 'Cartel'] as const;
 
@@ -21,7 +21,7 @@ export default function Dueno() {
   if (!dentro) return <Entrar onListo={() => setDentro(true)} />;
   if (!yo) return <Pagina><Logo /><Cargando /></Pagina>;
   if (yo.cambiar_pin) return <CambiarPin onListo={recargar} />;
-  if (yo.rol !== 'dueno') return <Pagina><Logo /><div className="mt-6"><Aviso>Esta sección es solo para el dueño.</Aviso></div><Link className="btn btn-crema mt-4" to="/barbero">Ir a mi agenda</Link></Pagina>;
+  if (yo.rol !== 'dueno') return <Pagina><Logo /><div className="mt-6"><Aviso>Esta sección es solo para el dueño.</Aviso></div><Link className="btn btn-primario mt-4" to="/barbero">Ir a mi agenda</Link></Pagina>;
   return (
     <Pagina ancho="max-w-2xl">
       <div className="no-imprimir">
@@ -32,7 +32,7 @@ export default function Dueno() {
         <nav className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="Secciones">
           {PESTANAS.map((p) => (
             <button key={p} aria-current={tab === p ? 'page' : undefined} onClick={() => { if (tab === p) setVuelta((v) => v + 1); setTab(p); }}
-              className={`titulo shrink-0 rounded-xl border-2 px-4 py-2 text-xl ${tab === p ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{p}</button>
+              className={`pestana shrink-0 border px-4 py-2 ${tab === p ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{p}</button>
           ))}
         </nav>
       </div>
@@ -74,23 +74,23 @@ function Entrar({ onListo }: { onListo: () => void }) {
   return (
     <Pagina>
       <Logo />
-      <h1 className="titulo mt-6 text-5xl">Entrada del dueño</h1>
+      <div className="etiqueta mt-6">Administración</div><h1 className="display mt-1 text-4xl">Entrada del dueño</h1>
       {fallo && <div className="mt-4"><Aviso>{fallo}</Aviso></div>}
-      <button className="btn btn-azul mt-5" disabled={ocupado} onClick={faceId}>Entrar con Face ID o huella</button>
+      <button className="btn btn-secundario mt-5" disabled={ocupado} onClick={faceId}>Entrar con Face ID o huella</button>
       <p className="mt-2 text-center text-sm text-tenue">Funciona después de activarlo una vez en este dispositivo.</p>
       <div className="my-5 flex items-center gap-3 text-tenue"><div className="h-px flex-1 bg-borde" />o con tu correo<div className="h-px flex-1 bg-borde" /></div>
       {!enviado ? (
         <form onSubmit={(e) => { e.preventDefault(); pedir(); }}>
           <label className="block text-sm text-tenue" htmlFor="email">Correo</label>
           <input id="email" type="email" className="campo mt-1" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tu@correo.com" />
-          <button className="btn btn-rojo mt-4" disabled={ocupado || !email.includes('@')}>Enviarme un código</button>
+          <button className="btn btn-primario mt-4" disabled={ocupado || !email.includes('@')}>Enviarme un código</button>
         </form>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); verificar(); }}>
           <p className="text-tenue">Si <b className="text-crema">{email}</b> está autorizado, llegó un código de 6 dígitos. Vence en 10 minutos.</p>
           <label className="mt-3 block text-sm text-tenue" htmlFor="codigo">Código</label>
           <input id="codigo" className="campo titulo mt-1 text-center !text-4xl tracking-[.4em]" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} />
-          <button className="btn btn-rojo mt-4" disabled={ocupado || codigo.length !== 6}>Entrar</button>
+          <button className="btn btn-primario mt-4" disabled={ocupado || codigo.length !== 6}>Entrar</button>
           <button type="button" className="btn btn-linea mt-2" onClick={() => { setEnviado(false); setCodigo(''); }}>Usar otro correo</button>
         </form>
       )}
@@ -102,8 +102,8 @@ function Entrar({ onListo }: { onListo: () => void }) {
 
 const Dato = ({ titulo, valor, nota }: { titulo: string; valor: string | number; nota?: string }) => (
   <div className="rounded-2xl border border-borde bg-carta p-4">
-    <div className="text-sm text-tenue">{titulo}</div>
-    <div className="titulo mt-1 text-5xl">{valor}</div>
+    <div className="etiqueta !text-[.66rem] !tracking-[.22em]">{titulo}</div>
+    <div className="display mt-1 text-5xl">{valor}</div>
     {nota && <div className="text-sm text-tenue">{nota}</div>}
   </div>
 );
@@ -127,11 +127,11 @@ function Panel({ yo, onPasskey }: { yo: any; onPasskey: () => void }) {
       {msj && <div className="mb-3"><Aviso tono={msj.tono}>{msj.texto}</Aviso></div>}
       {yo.passkeys === 0 && !msj && (
         <Carta className="mb-4"><div className="font-semibold">Entra más rápido la próxima vez</div>
-          <button className="btn btn-azul mt-3 !min-h-12 !text-lg" onClick={activar}>Activar Face ID o huella en este dispositivo</button></Carta>
+          <button className="btn btn-secundario mt-3 !min-h-12" onClick={activar}>Activar Face ID o huella en este dispositivo</button></Carta>
       )}
       <div className="flex gap-2" role="tablist" aria-label="Periodo">
         {[['hoy', 'Hoy'], ['semana', '7 días'], ['mes', '30 días']].map(([v, t]) => (
-          <button key={v} role="tab" aria-selected={rango === v} onClick={() => setRango(v)} className={`titulo flex-1 rounded-xl border-2 py-2 text-xl ${rango === v ? 'border-azul bg-azul text-white' : 'border-borde'}`}>{t}</button>
+          <button key={v} role="tab" aria-selected={rango === v} onClick={() => setRango(v)} className={`pestana flex-1 border py-2 ${rango === v ? 'border-oro bg-crema text-fondo' : 'border-borde'}`}>{t}</button>
         ))}
       </div>
       {!m ? <Cargando /> : (<>
@@ -151,7 +151,7 @@ function Panel({ yo, onPasskey }: { yo: any; onPasskey: () => void }) {
             {m.por_hora.map((h: any) => (
               <li key={h.hora} className="flex items-center gap-3">
                 <span className="w-20 shrink-0 text-sm text-tenue">{hora12(`${h.hora}:00`)}</span>
-                <span className="h-5 rounded bg-azul" style={{ width: `${(h.cantidad / max) * 70}%` }} aria-hidden="true" />
+                <span className="h-5 rounded bg-oro" style={{ width: `${(h.cantidad / max) * 70}%` }} aria-hidden="true" />
                 <span className="font-semibold">{h.cantidad}</span>
               </li>
             ))}
@@ -189,7 +189,7 @@ function Clientes() {
     <div>
       <div className="flex items-center justify-between gap-3">
         <h2 className="titulo text-3xl">{datos.clientes.length} clientes</h2>
-        <button className="btn btn-linea !min-h-11 !w-auto !text-lg" onClick={bajar} disabled={!datos.clientes.length}>Descargar CSV</button>
+        <button className="btn btn-linea !min-h-11 !w-auto" onClick={bajar} disabled={!datos.clientes.length}>Descargar CSV</button>
       </div>
       <p className="mt-1 text-sm text-tenue">Solo aparecen quienes dejaron su WhatsApp. El teléfono se borra 90 días después de la última cita.</p>
       <Tabla cab={['Cliente', 'WhatsApp', 'Avisos', 'Visitas', 'No llegó']}
@@ -210,7 +210,7 @@ function WhatsApp() {
   const ESTADO: Record<string, string> = { simulado: 'Simulado (no se envió)', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', error: 'Error', fuera_de_ventana: 'No enviado: fuera de las 24 h', recibido: 'Recibido' };
   return (
     <div className="grid gap-4">
-      <Aviso tono={datos.modo === 'real' ? 'verde' : 'azul'}>
+      <Aviso tono={datos.modo === 'real' ? 'verde' : 'info'}>
         {datos.modo === 'real'
           ? <><b>Conectado a WhatsApp Business.</b> Los avisos se envían de verdad.{!datos.webhook_listo && ' Falta configurar el webhook para recibir mensajes.'}</>
           : <><b>Modo de prueba.</b> Nada se envía a WhatsApp todavía; los mensajes quedan en la bitácora para revisar el flujo. Se activa al cargar las credenciales de Meta (ver README).</>}
@@ -220,8 +220,8 @@ function WhatsApp() {
         <label className="mt-2 block text-sm text-tenue">Número del cliente (8 dígitos)<input className="campo mt-1" inputMode="numeric" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="9999-9999" /></label>
         <label className="mt-2 block text-sm text-tenue">Mensaje<input className="campo mt-1" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Hola, mi código es K7P2Q" /></label>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <button className="btn btn-linea !text-lg" disabled={!tel} onClick={() => correr('/whatsapp/simular', { telefono: tel, texto }, (r) => r.vinculada ? `Mensaje recibido y vinculado a la cita ${r.codigo}.` : 'Mensaje recibido. No traía un código de cita válido.')}>Simular que el cliente escribe</button>
-          <button className="btn btn-azul !text-lg" disabled={!tel} onClick={() => correr('/whatsapp/prueba', { telefono: tel, texto }, (r) => `Resultado: ${ESTADO[r.estado] ?? r.estado}.`)}>Enviar aviso de prueba</button>
+          <button className="btn btn-linea" disabled={!tel} onClick={() => correr('/whatsapp/simular', { telefono: tel, texto }, (r) => r.vinculada ? `Mensaje recibido y vinculado a la cita ${r.codigo}.` : 'Mensaje recibido. No traía un código de cita válido.')}>Simular que el cliente escribe</button>
+          <button className="btn btn-secundario" disabled={!tel} onClick={() => correr('/whatsapp/prueba', { telefono: tel, texto }, (r) => `Resultado: ${ESTADO[r.estado] ?? r.estado}.`)}>Enviar aviso de prueba</button>
         </div>
         {msj && <p className="mt-3 font-semibold" role="status">{msj}</p>}
         <p className="mt-3 text-sm text-tenue">WhatsApp solo permite escribirle gratis a un cliente durante las 24 horas después de que él escribe. Por eso el cliente envía primero su código. Fuera de esas 24 h hace falta una plantilla aprobada{datos.plantilla_recordatorio ? ` (configurada: ${datos.plantilla_recordatorio})` : ', que aún no está configurada'}.</p>
@@ -231,7 +231,7 @@ function WhatsApp() {
         {!datos.mensajes.length && <p className="mt-2 text-tenue">Aún no hay mensajes.</p>}
         <ul className="mt-2 grid gap-2">
           {datos.mensajes.map((m: any) => (
-            <li key={m.id} className={`max-w-[90%] rounded-2xl border border-borde p-3 ${m.direccion === 'saliente' ? 'ml-auto bg-azul/15' : 'bg-carta'}`}>
+            <li key={m.id} className={`max-w-[90%] rounded-2xl border border-borde p-3 ${m.direccion === 'saliente' ? 'ml-auto bg-oro/15' : 'bg-carta'}`}>
               <div className="text-xs text-tenue">{m.direccion === 'saliente' ? 'Para' : 'De'} +{m.telefono} · {ESTADO[m.estado] ?? m.estado}</div>
               <div className="mt-1 break-words">{m.texto}</div>
               {m.estado === 'error' && m.detalle && <div className="mt-1 break-words text-xs text-rojo">{m.detalle}</div>}
@@ -254,7 +254,7 @@ function Actividad() {
     <div>
       <div className="flex gap-2" role="tablist" aria-label="Periodo">
         {[['hoy', '24 horas'], ['semana', '7 días'], ['mes', '30 días']].map(([v, t]) => (
-          <button key={v} role="tab" aria-selected={rango === v} onClick={() => setRango(v)} className={`titulo flex-1 rounded-xl border-2 py-2 text-xl ${rango === v ? 'border-azul bg-azul text-white' : 'border-borde'}`}>{t}</button>
+          <button key={v} role="tab" aria-selected={rango === v} onClick={() => setRango(v)} className={`pestana flex-1 border py-2 ${rango === v ? 'border-oro bg-crema text-fondo' : 'border-borde'}`}>{t}</button>
         ))}
       </div>
       {!datos ? <Cargando /> : (<>
@@ -269,7 +269,7 @@ function Actividad() {
             {datos.por_quien.map((f: any) => (
               <li key={f.quien}>
                 <button aria-pressed={quien === f.quien} onClick={() => setQuien(quien === f.quien ? '' : f.quien)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left ${quien === f.quien ? 'border-azul bg-azul/15' : 'border-borde bg-carta'}`}>
+                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left ${quien === f.quien ? 'border-oro bg-oro/15' : 'border-borde bg-carta'}`}>
                   <span><span className="font-semibold">{nombreQuien(f)}</span><span className="block text-sm text-tenue">Último: {cuando(f.ultimo)}{f.usuario && f.dispositivos > 1 ? ` · ${f.dispositivos} dispositivos` : ''}</span></span>
                   <span className="titulo text-3xl">{f.clics}</span>
                 </button>
@@ -290,21 +290,23 @@ function Cartel({ barberoId }: { barberoId?: number | null }) {
   const url = urlPublica();
   const { datos } = useDatos<any>('/config');
   const [qr, setQr] = useState('');
-  useEffect(() => { QRCode.toDataURL(url, { width: 900, margin: 1, errorCorrectionLevel: 'M' }).then(setQr); }, [url]);
+  useEffect(() => { QRCode.toDataURL(url, { width: 900, margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#141414', light: '#ffffff' } }).then(setQr); }, [url]);
   return (
     <div>
-      <button className="btn btn-rojo no-imprimir" onClick={() => window.print()}>Imprimir cartel</button>
+      <button className="btn btn-primario no-imprimir" onClick={() => window.print()}>Imprimir cartel</button>
       <p className="no-imprimir mt-2 text-center text-sm text-tenue">El QR lleva a {url}</p>
-      <div className="mx-auto mt-4 max-w-md rounded-3xl bg-white p-6 text-center text-black">
-        <Logo grande />
-        <Poste className="mx-auto mt-3 !h-3 w-3/4" />
-        <div className="titulo mt-5 text-5xl">Agenda tu cita</div>
-        <div className="mt-1 text-xl">Escanea y elige tu hora</div>
-        {qr && <img src={qr} alt={`Código QR hacia ${url}`} className="mx-auto mt-4 w-4/5" />}
-        <div className="mt-3 text-lg font-semibold">Sin descargar nada · sin crear cuenta</div>
-        {datos && <div className="mt-1 text-sm">Llega puntual: {datos.barberia.tolerancia_min} minutos de tolerancia</div>}
+      {/* Cartel para imprimir: papel blanco, logo en negro y detalles en bronce */}
+      <div className="mx-auto mt-4 max-w-md rounded-3xl bg-white px-8 pb-10 pt-12 text-center text-[#141414]">
+        <Logo grande sobre="claro" />
+        <div className="mt-8 text-[.6rem] font-medium uppercase tracking-[.42em] text-[#8a6a3a]">Reserva en línea</div>
+        <div className="titulo mt-3 whitespace-nowrap text-[1.85rem] leading-none">Agenda tu cita</div>
+        <div className="cursiva mt-3 text-lg text-[#55504a]">Elige tu hora y llega directo, sin esperar.</div>
+        {qr && <img src={qr} alt={`Código QR hacia ${url}`} className="mx-auto mt-7 w-3/5" />}
+        <div className="mt-7 text-[.55rem] uppercase tracking-[.36em] text-[#55504a]">Escanea con la cámara de tu celular</div>
+        <div className="mt-2 text-base font-light tracking-wide">{new URL(url).host}</div>
+        {datos?.barberia.direccion && <div className="mt-7 text-[.55rem] uppercase tracking-[.42em] text-[#8a6a3a]">{datos.barberia.direccion}</div>}
       </div>
-      <div className="no-imprimir mt-10 border-t border-borde pt-6"><CompartirQR barberoId={barberoId} /></div>
+      <div className="no-imprimir mt-12 pt-2"><CompartirQR barberoId={barberoId} /></div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { hora12, minutosEntre } from '../api';
-import { Cargando, Logo, Poste, useDatos } from '../ui';
+import { Cargando, Logo, useDatos } from '../ui';
 
 export default function Pantalla() {
   const { datos } = useDatos<any>('/pantalla', 15000);
@@ -9,7 +9,6 @@ export default function Pantalla() {
   return (
     <main className="mx-auto max-w-6xl p-6 md:p-10">
       <div className="flex items-center justify-between"><Logo grande /><div className="titulo text-5xl md:text-7xl">{hora12(datos.ahora.slice(11))}</div></div>
-      <Poste className="mt-5 !h-3" />
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         <section>
           <h2 className="titulo text-4xl text-tenue">En la silla</h2>
@@ -23,7 +22,7 @@ export default function Pantalla() {
             {proximas.map((c: any, i: number) => {
               const f = minutosEntre(datos.ahora, c.inicio);
               return (
-                <li key={i} className={`flex items-center justify-between rounded-2xl border-2 p-4 ${f <= 0 ? 'border-rojo bg-rojo/15' : 'border-borde bg-carta'}`}>
+                <li key={i} className={`flex items-center justify-between rounded-2xl border p-4 ${f <= 0 ? 'border-rojo bg-rojo/15' : 'border-borde bg-carta'}`}>
                   <div><div className="titulo text-4xl md:text-5xl">{c.nombre_publico}</div><div className="text-lg text-tenue">con {c.barbero}</div></div>
                   <div className="titulo text-4xl md:text-5xl">{hora12(c.inicio.slice(11))}</div>
                 </li>

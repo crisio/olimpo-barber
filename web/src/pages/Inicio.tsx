@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
-import { L, cuandoTexto, diaSemana, hora12, memoria, sumarDias } from '../api';
-import { Aviso, Carta, Cargando, Logo, Pagina, Poste, useDatos } from '../ui';
+import { L, cuandoTexto, diaSemana, diaTexto, hora12, memoria, sumarDias } from '../api';
+import { Aviso, Cargando, Logo, Pagina, useDatos } from '../ui';
 import Transferencia from '../Transferencia';
 
 export function estadoHorario(horario: Record<string, [string, string] | null>, ahora: string) {
@@ -35,69 +35,105 @@ export default function Inicio() {
   const h = estadoHorario(b.horario, ahora);
   const viva = mia?.cita && ['agendada', 'en_atencion', 'no_llego'].includes(mia.cita.estado) && !mia.cita.recuperada;
 
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const pasos = [
+    `Eliges día y hora${b.anticipacion_min ? `, al menos ${b.anticipacion_min >= 60 ? `${b.anticipacion_min / 60} h` : `${b.anticipacion_min} min`} antes` : ''}. Cada cita dura ${b.duracion_cita_min} minutos.`,
+    `Llegas puntual: te esperamos ${b.tolerancia_min} minutos.`,
+    '¿No puedes ir? Cancelas desde tu cita y la hora queda libre para alguien más.',
+    `Pasados los ${b.tolerancia_min} minutos la hora se pierde; recuperarla tiene un recargo de ${L(b.recargo_l)}.`,
+  ];
+
   return (
     <Pagina>
-      <Logo grande />
-      <Poste className="mt-4" />
-      {b.descripcion && <p className="mt-4 whitespace-pre-line text-lg">{b.descripcion}</p>}
-      {b.direccion && (
-        <p className="mt-4 text-tenue">
-          {b.direccion}{' · '}
-          <a className="underline" target="_blank" rel="noopener noreferrer"
-            href={b.mapa_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.nombre}, ${b.direccion}`)}`}>Cómo llegar</a>
-        </p>
-      )}
-      <p className="mt-1 flex items-center gap-2 font-semibold">
-        <span className={`inline-block h-3 w-3 rounded-full ${h.abierto ? 'bg-verde' : 'bg-rojo'}`} aria-hidden="true" />{h.texto}
-      </p>
+      <header className="pt-4 text-center">
+        <Logo grande />
+        {b.descripcion && <p className="cursiva mx-auto mt-6 max-w-xs text-2xl leading-snug text-crema/90">{b.descripcion}</p>}
+        <div className="mt-6 flex flex-col items-center gap-1.5 text-sm">
+          <span className="flex items-center gap-2 tracking-wide">
+            <span className={`inline-block h-1.5 w-1.5 rounded-full ${h.abierto ? 'bg-verde' : 'bg-rojo'}`} aria-hidden="true" />{h.texto}
+          </span>
+          {b.direccion && (
+            <span className="text-tenue">
+              {b.direccion}{' · '}
+              <a className="underline decoration-oro/60 underline-offset-4" target="_blank" rel="noopener noreferrer"
+                href={b.mapa_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.nombre}, ${b.direccion}`)}`}>Cómo llegar</a>
+            </span>
+          )}
+        </div>
+      </header>
 
       {viva && (
-        <Link to={`/c/${mia.cita.codigo}`} className="mt-4 block rounded-2xl border-2 border-azul bg-azul/15 p-4">
-          <div className="text-sm uppercase tracking-widest text-tenue">Tu cita</div>
-          <div className="titulo text-3xl">{cuandoTexto(mia.cita.inicio, ahora)}</div>
-          <div className="text-sm underline">Ver mi cita →</div>
+        <Link to={`/c/${mia.cita.codigo}`} className="mt-8 block rounded-2xl border border-oro/40 bg-oro/[.06] px-5 py-4 text-center">
+          <div className="etiqueta">Tu cita</div>
+          <div className="display mt-2 text-3xl">{cap(cuandoTexto(mia.cita.inicio, ahora))}</div>
+          <div className="mt-1 text-sm text-tenue">Ver mi cita →</div>
         </Link>
       )}
 
-      <Carta className="mt-4 text-center">
-        <div className="text-sm uppercase tracking-widest text-tenue">Próxima hora libre</div>
-        {!b.agenda_abierta ? <div className="titulo mt-2 text-4xl text-rojo">Agenda cerrada</div>
-          : proxima_libre ? <div className="titulo mt-2 text-6xl">{cuandoTexto(proxima_libre, ahora).replace(' · ', ' ')}</div>
-          : <div className="titulo mt-2 text-4xl">Sin horas esta semana</div>}
-        <p className="mt-2 text-sm text-tenue">Reservas tu hora y llegas directo, sin esperar en la barbería.</p>
-      </Carta>
+      <section className="mt-12 text-center" aria-labelledby="titulo-agenda">
+        <div className="etiqueta">Reserva en línea</div>
+        <h1 id="titulo-agenda" className="titulo mt-3 whitespace-nowrap text-[2.05rem] leading-none">Agenda tu cita</h1>
+        <p className="cursiva mt-3 text-xl text-tenue">Elige tu hora y llega directo, sin esperar.</p>
 
-      <Link to="/agendar" className={`btn btn-rojo mt-4 !min-h-[4.5rem] !text-3xl ${b.agenda_abierta ? '' : 'pointer-events-none opacity-40'}`} aria-disabled={!b.agenda_abierta}>
-        Agendar mi cita
-      </Link>
-      <p className="mt-3 text-center text-sm text-tenue">Gratis · sin descargar nada · sin crear cuenta</p>
+        <div className="mt-8 rounded-2xl bg-carta px-5 py-7">
+          <div className="text-[.7rem] uppercase tracking-[.3em] text-tenue">Próxima hora libre</div>
+          {!b.agenda_abierta ? <div className="display mt-3 text-4xl text-rojo">Agenda cerrada</div>
+            : proxima_libre ? (<>
+              <div className="display mt-3 text-6xl">{hora12(proxima_libre.slice(11))}</div>
+              <div className="mt-2 text-lg tracking-wide text-crema/80">{cap(diaTexto(proxima_libre.slice(0, 10), ahora.slice(0, 10)))}</div>
+            </>)
+            : <div className="display mt-3 text-4xl">Sin horas esta semana</div>}
+        </div>
+        <Link to="/agendar" className={`btn btn-primario mt-4 !min-h-16 ${b.agenda_abierta ? '' : 'pointer-events-none opacity-40'}`} aria-disabled={!b.agenda_abierta}>
+          Agendar mi cita
+        </Link>
+        <p className="mt-4 text-[.7rem] uppercase tracking-[.22em] text-tenue">Gratis · sin descargar nada · sin crear cuenta</p>
+      </section>
 
-      <h2 className="titulo mt-8 text-3xl">Servicios</h2>
-      <div className="mt-3 grid gap-2">
-        {servicios.map((s: any) => (
-          <div key={s.id} className="flex items-center justify-between rounded-xl border border-borde bg-carta px-4 py-3">
-            <div><div className="titulo text-2xl">{s.nombre}</div><div className="text-sm text-tenue">{s.descripcion}</div></div>
-            <div className="titulo text-3xl text-crema">{L(s.precio_l)}</div>
-          </div>
-        ))}
-      </div>
+      <section className="mt-16" aria-labelledby="titulo-servicios">
+        <div className="text-center">
+          <div className="etiqueta">Servicios</div>
+          <h2 id="titulo-servicios" className="titulo mt-2 text-3xl">Nuestra carta</h2>
+        </div>
+        <ul className="mt-6 grid gap-2">
+          {servicios.map((s: any) => (
+            <li key={s.id} className="flex items-baseline justify-between gap-4 rounded-2xl bg-carta px-5 py-4">
+              <div className="min-w-0">
+                <div className="display text-[1.6rem]">{s.nombre}</div>
+                {s.descripcion && <div className="mt-1 text-sm text-tenue">{s.descripcion}</div>}
+              </div>
+              <div className="display shrink-0 text-[1.6rem] text-oro">{L(s.precio_l)}</div>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <Transferencia b={b} />
 
-      <h2 className="titulo mt-8 text-3xl">Cómo funciona</h2>
-      <ol className="mt-3 grid gap-2 text-base">
-        <li className="rounded-xl border border-borde bg-carta px-4 py-3"><b>1.</b> Eliges día y hora{b.anticipacion_min ? `, al menos ${b.anticipacion_min >= 60 ? `${b.anticipacion_min / 60} h` : `${b.anticipacion_min} min`} antes` : ''}. Cada cita dura {b.duracion_cita_min} minutos.</li>
-        <li className="rounded-xl border border-borde bg-carta px-4 py-3"><b>2.</b> Llega puntual: te esperamos {b.tolerancia_min} minutos.</li>
-        <li className="rounded-xl border border-borde bg-carta px-4 py-3"><b>3.</b> ¿No puedes ir? Cancela desde tu cita y la hora queda libre para otra persona.</li>
-        <li className="rounded-xl border border-borde bg-carta px-4 py-3"><b>4.</b> Si pasan los {b.tolerancia_min} minutos, la hora se pierde. Recuperarla tiene un recargo de {L(b.recargo_l)}.</li>
-      </ol>
+      <section className="mt-16" aria-labelledby="titulo-pasos">
+        <div className="text-center">
+          <div className="etiqueta">Cómo funciona</div>
+          <h2 id="titulo-pasos" className="titulo mt-2 text-3xl">Así de simple</h2>
+        </div>
+        <ol className="mt-7 grid gap-6">
+          {pasos.map((t, i) => (
+            <li key={i} className="flex gap-5">
+              <span className="display w-10 shrink-0 text-3xl text-oro">{String(i + 1).padStart(2, '0')}</span>
+              <span className="pt-1 text-base leading-relaxed text-crema/85">{t}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       <Contacto b={b} />
 
-      <footer className="mt-10 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-tenue">
-        <Link className="underline" to="/privacidad">Aviso de privacidad</Link>
-        <Link className="underline" to="/barbero">Soy barbero</Link>
-        <Link className="underline" to="/dueno">Soy el dueño</Link>
+      <footer className="mt-20 text-center">
+        <div className="marca text-sm uppercase tracking-[.4em] text-crema/70">{b.nombre}</div>
+        <nav className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs uppercase tracking-[.18em] text-tenue">
+          <Link to="/privacidad">Privacidad</Link>
+          <Link to="/barbero">Soy barbero</Link>
+          <Link to="/dueno">Soy el dueño</Link>
+        </nav>
       </footer>
     </Pagina>
   );
@@ -113,13 +149,14 @@ function Contacto({ b }: { b: any }) {
   ].filter(Boolean) as { texto: string; url: string }[];
   if (!redes.length) return null;
   return (
-    <>
-      <h2 className="titulo mt-8 text-3xl">Síguenos</h2>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+    <section className="mt-16 text-center" aria-labelledby="titulo-redes">
+      <div className="etiqueta">Síguenos</div>
+      <h2 id="titulo-redes" className="titulo mt-2 text-3xl">Estamos en</h2>
+      <div className="mt-6 grid grid-cols-2 gap-2">
         {redes.map((r) => (
-          <a key={r.texto} href={r.url} target="_blank" rel="noopener noreferrer" className="btn btn-linea !min-h-12 !text-lg">{r.texto}</a>
+          <a key={r.texto} href={r.url} target="_blank" rel="noopener noreferrer" className="btn btn-linea !min-h-12">{r.texto}</a>
         ))}
       </div>
-    </>
+    </section>
   );
 }
