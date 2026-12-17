@@ -9,6 +9,8 @@ export type Marca = {
   marca_subtitulo: string;
   logo_key: string | null;
   logo_con_texto: number;
+  /** Color de acento (#rrggbb); sin él, el dorado original. */
+  color?: string | null;
 };
 
 export const MARCA_ORIGINAL: Marca = {
@@ -29,6 +31,7 @@ export function aMarca(b: any): Marca {
     marca_subtitulo: viejo ? MARCA_ORIGINAL.marca_subtitulo : b.marca_subtitulo ?? '',
     logo_key: b.logo_key ?? null,
     logo_con_texto: b.logo_con_texto ?? 1,
+    color: /^#[0-9a-f]{6}$/i.test(b.color ?? '') ? b.color : null,
   };
 }
 
@@ -42,6 +45,9 @@ const oyentes = new Set<() => void>();
 
 function aplicarAlDocumento(m: Marca) {
   document.title = `${m.nombre} · Citas`;
+  // El acento de toda la web sale de esta variable (botones, rótulos, precios)
+  if (m.color) document.documentElement.style.setProperty('--color-oro', m.color);
+  else document.documentElement.style.removeProperty('--color-oro');
   const logo = urlArchivo(m.logo_key);
   for (const sel of ['link[rel="icon"]', 'link[rel="apple-touch-icon"]']) {
     const el = document.querySelector<HTMLLinkElement>(sel);

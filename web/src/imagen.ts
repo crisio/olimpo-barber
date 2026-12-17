@@ -47,6 +47,24 @@ export async function subirImagen(archivo: File, barbero?: number | null): Promi
   return d.clave;
 }
 
+/**
+ * Foto de un servicio, una promoción o un trabajo nuevo de la galería. `destino` va en la dirección:
+ * { servicio: id } · { promo: id } · { galeria: 1, descripcion, de: barbero }. Devuelve la clave guardada.
+ */
+export async function subirFoto(archivo: File, destino: Record<string, string | number | null | undefined>): Promise<{ clave: string; id?: number }> {
+  const blob = await reducir(archivo, 1200, 'image/jpeg');
+  const q = new URLSearchParams(Object.entries(destino).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+  if (DEMO) return api(`/archivos?${q}`, { imagen: await aDataUrl(blob) });
+  let r: Response;
+  try {
+    r = await fetch(`${API}/api/archivos?${q}`, { method: 'POST', headers: { 'content-type': blob.type, authorization: `Bearer ${token.leer()}` }, body: blob });
+  } catch { throw new ErrorApi('Sin conexión. Revisa tu internet.', 0, null); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ErrorApi(d?.error ?? 'No se pudo subir la foto.', r.status, d);
+  return d;
+}
+export const quitarFoto = (destino: Record<string, number>) => api(`/archivos?${new URLSearchParams(Object.entries(destino).map(([k, v]) => [k, String(v)]))}`, undefined, 'DELETE');
+
 /** Quita el logo (vuelve el emblema original) o la foto de un barbero. */
 export const quitarImagen = (barbero?: number | null) => api(`/archivos${barbero ? `?barbero=${barbero}` : ''}`, undefined, 'DELETE');
 

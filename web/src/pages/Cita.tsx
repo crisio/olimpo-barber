@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
-import { DEMO, L, api, cuandoTexto, diaTexto, duracion, hora12, memoria, minutosEntre, rangoTexto } from '../api';
+import { DEMO, L, METODOS, api, cuandoTexto, cuenta, diaTexto, duracion, estadoCita, hora12, memoria, minutosEntre, rangoTexto, serviciosTexto } from '../api';
 import { Aviso, Cargando, Confirmar, Logo, Pagina, SelectorHora, useDatos } from '../ui';
 import Transferencia from '../Transferencia';
 
@@ -50,7 +50,9 @@ export default function Cita() {
   );
   if (!c) return <Pagina><Logo /><Cargando /></Pagina>;
   const b = datos.barberia;
-  const servicios = c.servicios.map((s: any) => s.nombre).join(' + ');
+  const servicios = serviciosTexto(c.servicios);
+  const est = estadoCita(c);
+  const recibido = c.estado === 'agendada' && !!c.llego_en;
   const tolerancia = b.tolerancia_min + faltan; // minutos de tolerancia que quedan cuando ya empezó
   const wa = b.whatsapp_numero && `https://wa.me/${b.whatsapp_numero}?text=${encodeURIComponent(`Hola, reservé una cita en ${b.nombre}.\n${c.nombre_publico} · ${cuandoTexto(c.inicio, ahora)} · ${servicios}\nCódigo ${c.codigo}`)}`;
 
@@ -83,19 +85,26 @@ export default function Cita() {
         <div className="mt-4"><Aviso tono="verde"><b>¡Listo, {c.nombre_publico}!</b> Tu cita quedó reservada. Guarda esta pantalla.</Aviso></div>
       )}
 
-      <section className={`mt-4 rounded-2xl border border-borde p-5 text-center ${tono}`} aria-live="polite">
-        {c.estado === 'agendada' && faltan > 60 && (<>
+      <div className="mt-4 flex items-center justify-between">
+        <span className={`rounded-full border px-3 py-1 text-xs uppercase tracking-[.18em] ${est.tono === 'verde' ? 'border-verde/60 text-verde' : est.tono === 'rojo' ? 'border-rojo/60 text-rojo' : est.tono === 'oro' ? 'border-oro/60 text-oro' : 'border-borde text-tenue'}`}>{est.texto}</span>
+        {(datos.version ?? 0) >= 6 && <Link to="/cuenta" className="text-xs uppercase tracking-[.18em] text-tenue underline-offset-4 hover:underline">{cuenta.leer() ? 'Mis citas' : 'Guardar en mi cuenta'}</Link>}
+      </div>
+      {est.clave === 'pendiente' && <div className="mt-3"><Aviso tono="info">La barbería todavía no confirma tu cita. Te avisamos en cuanto la confirme.</Aviso></div>}
+
+      <section className={`mt-3 rounded-2xl border border-borde p-5 text-center ${recibido ? '!border-verde/70 bg-verde/10' : tono}`} aria-live="polite">
+        {recibido && (<><div className="display text-5xl">Ya te recibimos</div><div className="mt-2 text-lg">En un momento {c.barbero} te atiende.</div></>)}
+        {!recibido && c.estado === 'agendada' && faltan > 60 && (<>
           <div className="etiqueta">Tu cita con {c.barbero}</div>
           <div className="display mt-3 text-5xl leading-tight first-letter:uppercase">{cuandoTexto(c.inicio, ahora).replace(' · ', ' ')}</div>
           <div className="mt-2 text-lg">Faltan ≈ {duracion(faltan)}</div>
         </>)}
-        {c.estado === 'agendada' && faltan > 0 && faltan <= 60 && (<>
+        {!recibido && c.estado === 'agendada' && faltan > 0 && faltan <= 60 && (<>
           <div className="etiqueta">Ya casi</div><div className="display mt-2 text-4xl">Ve saliendo</div>
           <div className="display mt-2 text-7xl text-oro">{hora12(c.inicio.slice(11))}</div>
           <div className="mt-2 text-lg">Faltan {duracion(faltan)} · {c.barbero} te espera</div>
           <div className="mt-2 text-sm opacity-90">Llega puntual: después de {b.tolerancia_min} min pierdes la hora y recuperarla cuesta {L(b.recargo_l)} más.</div>
         </>)}
-        {c.estado === 'agendada' && faltan <= 0 && (<>
+        {!recibido && c.estado === 'agendada' && faltan <= 0 && (<>
           <div className="display text-4xl">Tu hora ya empezó</div>
           <div className="display mt-2 text-6xl text-oro">{tolerancia > 0 ? `${tolerancia} min` : 'Tiempo agotado'}</div>
           <div className="mt-2 text-lg">{tolerancia > 0 ? `de tolerancia. Avísale a ${c.barbero} cuando llegues.` : `Pasaron los ${b.tolerancia_min} min de tolerancia.`}</div>
@@ -128,12 +137,16 @@ export default function Cita() {
           {c.duracion_min ? (<><dt className="text-tenue">Duración</dt><dd className="text-right font-semibold">{duracion(c.duracion_min)}</dd></>) : null}
           <dt className="text-tenue">Barbero</dt><dd className="text-right font-semibold">{c.barbero}</dd>
           <dt className="text-tenue">Servicio</dt><dd className="text-right font-semibold">{servicios}</dd>
+          {c.notas && (<><dt className="text-tenue">Notas</dt><dd className="text-right">{c.notas}</dd></>)}
+          {c.metodo_pago && (<><dt className="text-tenue">Pago</dt><dd className="text-right font-semibold">{METODOS[c.metodo_pago] ?? c.metodo_pago}</dd></>)}
+          {c.descuento_l > 0 && (<><dt className="text-tenue">Descuento</dt><dd className="text-right font-semibold text-verde">−{L(c.descuento_l)}{c.promocion?.nombre ? ` · ${c.promocion.nombre}` : ''}</dd></>)}
           {c.recargo_l > 0 && (<><dt className="text-tenue">Recargo</dt><dd className="text-right font-semibold">{L(c.recargo_l)}</dd></>)}
           <dt className="text-tenue">Total</dt><dd className="display text-right text-3xl text-oro">{L(c.total_l)}</dd>
+          {c.pagado_l > 0 && (<><dt className="text-tenue">Pagado</dt><dd className="text-right font-semibold">{L(c.pagado_l)}{c.pagado_l >= c.total_l ? ' · ✓' : ` · faltan ${L(c.total_l - c.pagado_l)}`}</dd></>)}
         </dl>
         <p className="mt-3 text-sm text-tenue">{b.nombre} · {b.direccion}{b.direccion && (<>{' · '}<a className="underline" target="_blank" rel="noopener noreferrer"
           href={b.mapa_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.nombre}, ${b.direccion}`)}`}>Cómo llegar</a></>)}</p>
-        {qr && ['agendada', 'en_atencion'].includes(c.estado) && (
+        {qr && c.estado === 'agendada' && !c.llego_en && (
           <div className="mt-3 border-t border-borde pt-4 text-center">
             <div className="etiqueta">Al llegar</div>
             <img src={qr} alt={`Código QR de la cita ${c.codigo}`} className="mx-auto mt-2 h-48 w-48 rounded-xl bg-white p-2" />
@@ -142,13 +155,15 @@ export default function Cita() {
         )}
       </div>
 
-      {antes && !moviendo && (
+      {antes && !moviendo && !c.llego_en && (
         <div className="mt-4 rounded-2xl border border-verde bg-verde/15 p-4">
           <div className="font-semibold">Hay una hora libre antes que la tuya</div>
           <button className="btn btn-exito mt-2" onClick={() => mover(antes.inicio)}>Adelantar a las {hora12(antes.hora)}</button>
         </div>
       )}
-      {c.estado === 'agendada' && faltan > 0 && (
+      {c.estado === 'terminada' && <Calificar codigo={c.codigo} barbero={c.barbero} resena={c.resena} onListo={recargar} />}
+
+      {c.estado === 'agendada' && !c.llego_en && faltan > 0 && (
         moviendo ? (
           <div className="mt-5">
             <h2 className="titulo text-3xl">Elige la nueva hora</h2>
@@ -187,10 +202,51 @@ export default function Cita() {
 
       {['terminada', 'cancelada'].includes(c.estado) || (c.estado === 'no_llego' && c.recuperada)
         ? <Link to="/agendar" className="btn btn-primario mt-4" onClick={() => memoria.guardar('ty_cita', null)}>Agendar otra cita</Link> : null}
-      {c.estado === 'agendada' && <button className="btn btn-linea mt-6 text-tenue" onClick={() => setDialogo(true)}>Cancelar mi cita</button>}
+      {c.estado === 'agendada' && !c.llego_en && (<>
+        {(b.politica_cancelacion || b.cancelar_antes_min > 0) && (
+          <p className="mt-6 text-center text-sm text-tenue">{b.politica_cancelacion || `Puedes cancelar o cambiar tu cita hasta ${duracion(b.cancelar_antes_min)} antes.`}</p>
+        )}
+        <button className="btn btn-linea mt-3 text-tenue" onClick={() => setDialogo(true)}>Cancelar mi cita</button>
+      </>)}
 
       <p className="mt-8 text-center text-xs text-tenue">Usamos tu nombre para llamarte y tu teléfono solo para avisarte. No lo compartimos ni lo mostramos en pantallas.</p>
       {dialogo && <Confirmar titulo="¿Cancelar tu cita?" texto={`Se libera tu hora del ${cuandoTexto(c.inicio, ahora)}.`} si="Sí, cancelar" onSi={cancelar} onNo={() => setDialogo(false)} />}
     </Pagina>
+  );
+}
+
+/** Al terminar, el cliente califica a su barbero (una vez por cita). */
+function Calificar({ codigo, barbero, resena, onListo }: { codigo: string; barbero: string; resena?: { estrellas: number; comentario?: string } | null; onListo: () => void }) {
+  const [n, setN] = useState(0);
+  const [texto, setTexto] = useState('');
+  const [error, setError] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  if (resena) return (
+    <div className="mt-4 rounded-2xl bg-carta p-5 text-center">
+      <div className="etiqueta">Tu calificación</div>
+      <div className="mt-2 text-3xl text-oro">{'★'.repeat(resena.estrellas)}<span className="text-borde">{'★'.repeat(5 - resena.estrellas)}</span></div>
+      {resena.comentario && <p className="cursiva mt-2 text-lg">“{resena.comentario}”</p>}
+      <p className="mt-2 text-sm text-tenue">¡Gracias por tu opinión!</p>
+    </div>
+  );
+  async function enviar() {
+    setEnviando(true); setError('');
+    try { await api(`/citas/${codigo}/resena`, { estrellas: n, comentario: texto.trim() || undefined }); onListo(); }
+    catch (e: any) { setError(e.message); } finally { setEnviando(false); }
+  }
+  return (
+    <div className="mt-4 rounded-2xl border border-oro/40 bg-oro/[.05] p-5 text-center">
+      <div className="etiqueta">¿Cómo te fue?</div>
+      <h2 className="display mt-2 text-3xl">Califica a {barbero}</h2>
+      <div className="mt-3 flex justify-center gap-1" role="radiogroup" aria-label="Estrellas">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <button key={i} role="radio" aria-checked={n === i} aria-label={`${i} ${i === 1 ? 'estrella' : 'estrellas'}`} onClick={() => setN(i)}
+            className={`px-1 text-5xl leading-none transition-colors ${i <= n ? 'text-oro' : 'text-borde'}`}>★</button>
+        ))}
+      </div>
+      <textarea className="campo mt-4 min-h-20 text-left" maxLength={300} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Cuéntanos (opcional)" aria-label="Comentario" />
+      {error && <div className="mt-3"><Aviso>{error}</Aviso></div>}
+      <button className="btn btn-primario mt-4" disabled={!n || enviando} onClick={enviar}>{enviando ? 'Enviando…' : 'Enviar calificación'}</button>
+    </div>
   );
 }
