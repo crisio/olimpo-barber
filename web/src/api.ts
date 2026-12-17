@@ -11,8 +11,13 @@ export const token = {
   leer: () => { try { return localStorage.getItem('ty_token'); } catch { return null; } },
   guardar: (t: string | null) => { try { t ? localStorage.setItem('ty_token', t) : localStorage.removeItem('ty_token'); } catch { /* sin almacenamiento */ } },
 };
+/** Sesión de la cuenta del cliente (distinta de la del personal). */
+export const cuenta = {
+  leer: () => { try { return localStorage.getItem('ty_cuenta'); } catch { return null; } },
+  guardar: (t: string | null) => { try { t ? localStorage.setItem('ty_cuenta', t) : localStorage.removeItem('ty_cuenta'); } catch { /* sin almacenamiento */ } },
+};
 export async function api<T = any>(ruta: string, cuerpo?: unknown, metodo?: string): Promise<T> {
-  const t = token.leer();
+  const t = token.leer(), ct = cuenta.leer();
   if (DEMO) {
     const d = demoApi(ruta, cuerpo, metodo ?? (cuerpo === undefined ? 'GET' : 'POST'), t);
     if (d.estado >= 400) throw new ErrorApi(d.datos.error, d.estado, d.datos);
@@ -22,7 +27,7 @@ export async function api<T = any>(ruta: string, cuerpo?: unknown, metodo?: stri
   try {
     r = await fetch(`${API}/api${ruta}`, {
       method: metodo ?? (cuerpo === undefined ? 'GET' : 'POST'),
-      headers: { ...(cuerpo !== undefined ? { 'content-type': 'application/json' } : {}), ...(t ? { authorization: `Bearer ${t}` } : {}) },
+      headers: { ...(cuerpo !== undefined ? { 'content-type': 'application/json' } : {}), ...(t ? { authorization: `Bearer ${t}` } : {}), ...(ct ? { 'x-cuenta': ct } : {}) },
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
     });
   } catch { throw new ErrorApi('Sin conexión. Revisa tu internet.', 0, null); }
@@ -74,3 +79,36 @@ export function duracion(min: number) {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 export const diaCorto = (f: string) => ({ dia: DIAS_C[diaSemana(f)], num: Number(f.slice(8)) });
+
+// ---- Estados de una cita como los ve la gente ----
+export type EstadoVisible = { clave: string; texto: string; tono: 'oro' | 'verde' | 'rojo' | 'tenue' | 'crema' };
+/** Pendiente → Confirmada → Cliente llegó → En atención → Completada (o Cancelada / No asistió). */
+export function estadoCita(c: { estado: string; confirmada_en?: string | null; llego_en?: string | null }): EstadoVisible {
+  if (c.estado === 'en_atencion') return { clave: 'atencion', texto: 'En atención', tono: 'verde' };
+  if (c.estado === 'terminada') return { clave: 'completada', texto: 'Completada', tono: 'tenue' };
+  if (c.estado === 'cancelada') return { clave: 'cancelada', texto: 'Cancelada', tono: 'tenue' };
+  if (c.estado === 'no_llego') return { clave: 'no_asistio', texto: 'No asistió', tono: 'rojo' };
+  if (c.llego_en) return { clave: 'llego', texto: 'Cliente llegó', tono: 'crema' };
+  if (c.confirmada_en === null) return { clave: 'pendiente', texto: 'Pendiente', tono: 'oro' };
+  return { clave: 'confirmada', texto: 'Confirmada', tono: 'oro' };
+}
+/** Lista que puede venir como arreglo o como texto JSON (la API anterior manda las columnas nuevas sin convertir). */
+export function lista<T = string>(v: unknown): T[] | null {
+  if (Array.isArray(v)) return v as T[];
+  if (typeof v === 'string' && v.trim().startsWith('[')) { try { const x = JSON.parse(v); return Array.isArray(x) ? x : null; } catch { return null; } }
+  return null;
+}
+const TODOS_METODOS = ['efectivo', 'tarjeta', 'transferencia'];
+/** Métodos de pago que acepta la barbería. */
+export const metodosDe = (b: any): string[] => { const l = lista(b?.metodos_pago); return l && l.length ? l : TODOS_METODOS; };
+
+export const METODOS: Record<string, string> = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
+/** "Corte + Colocho (Ondulación)" */
+export const serviciosTexto = (l: { nombre: string; opcion?: string | null }[]) => l.map((s) => s.opcion ? `${s.nombre} (${s.opcion})` : s.nombre).join(' + ');
+export const estrellas = (n: number) => '★★★★★'.slice(0, Math.round(n)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(n));
+/** "50433112233" → "3311-2233" (los números se guardan con el 504 adelante). */
+export function telLocal(t: string | null | undefined) {
+  const d = String(t ?? '').replace(/\D/g, '');
+  const l = d.length === 11 && d.startsWith('504') ? d.slice(3) : d;
+  return l.length === 8 ? `${l.slice(0, 4)}-${l.slice(4)}` : l;
+}

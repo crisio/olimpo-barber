@@ -1,6 +1,6 @@
 # TurnoYa · Olimpo Barber
 
-Citas en línea para Olimpo Barber. El cliente escanea un QR, elige día y hora, y llega directo, sin esperar en la barbería. Funciona desde el celular, sin instalar nada y sin crear cuenta.
+Citas en línea para Olimpo Barber. El cliente escanea un QR, elige día y hora, y llega directo, sin esperar en la barbería. Funciona desde el celular (iPhone o Android) y la computadora, sin instalar nada; la cuenta del cliente es opcional.
 
 ## Cómo funciona
 
@@ -15,7 +15,11 @@ Citas en línea para Olimpo Barber. El cliente escanea un QR, elige día y hora,
 |---|---|---|
 | `/` | Cliente | Inicio: horario, próxima hora libre, servicios y precios |
 | `/agendar` | Cliente | Reserva en 4 pasos |
-| `/c/CODIGO` | Cliente | Su cita: cuenta regresiva, ticket, cancelar, recuperar, avisos por WhatsApp |
+| `/c/CODIGO` | Cliente | Su cita: estado, QR, cuenta regresiva, ticket, cancelar o cambiar según la política, recuperar, calificar al terminar |
+| `/cuenta` | Cliente | Cuenta opcional: entrar, crear, recuperar contraseña por correo, próximas citas con su QR, historial, pagos, barbero favorito, avisos en el teléfono |
+| `/equipo/ID` | Cliente | Perfil del barbero: foto, especialidades, servicios, horario, días libres, reseñas y trabajos |
+| `/r/CODIGO` | Personal | Al escanear el QR: Confirmar llegada → Iniciar atención → Completada → Cobrar |
+| `/ayuda` | Todos | Instrucciones de uso para clientes, barberos y administrador |
 | `/barbero` | Barbero | Entra con PIN. Botones: Llegó, Terminé, No llegó, Pausa. Agrega clientes a mano. Pestaña **Mi QR** con la imagen para estados de WhatsApp. Si es administrador también entra al panel |
 | `/dueno` | Dueño | Entra con código por correo o Face ID. Panel, agenda, configuración, clientes, WhatsApp, cartel QR |
 | `/pantalla` | TV | Agenda del día en vivo, solo nombre e inicial |
@@ -124,6 +128,23 @@ Cada cambio en `main` despliega solo: aplica migraciones de D1, publica el Worke
 3. En **Configuración** revisa horario y dirección, pon el número de WhatsApp de la barbería y asigna un PIN a cada barbero. Sin PIN, el barbero no puede entrar.
 4. En **Cartel** imprime el QR.
 
+## Módulos del negocio (API v6)
+
+| Dónde | Qué hace |
+|---|---|
+| Servicios | Foto, descripción, precio, duración, quién lo hace, opciones (p. ej. Colocho: colocho, ondulación o semiondulación, mismo precio), disponible o «temporalmente no disponible» con mensaje, mostrarlo u ocultarlo |
+| Estados de la cita | Pendiente, Confirmada, Cliente llegó, En atención, Completada, Cancelada, Cliente no asistió. La llegada no se marca dos veces; un código cancelado o inválido muestra el aviso |
+| Agenda | Día, semana y mes, por barbero o todos. Crear, cambiar hora o barbero, cancelar, confirmar, cliente sin cita (walk-in) |
+| Caja | Cobros en efectivo, tarjeta o transferencia; anticipos, pendientes y devoluciones; gastos, comisiones y ganancia |
+| Promociones | Porcentaje, monto fijo, precio especial, combos, por temporada (fechas) y para clientes frecuentes; enviarlas a los clientes |
+| Galería y reseñas | Fotos de trabajos por barbero; calificaciones de 1 a 5 con comentario, que el administrador puede ocultar |
+| Inventario | Productos, compras, uso, ajuste, existencia, valor en bodega y alerta de poco stock |
+| Reportes | Por periodo: citas, ventas, ticket promedio, servicios, barberos, clientes frecuentes, horas y días con más citas; descarga en CSV |
+| Barbero | **Mis números**: atendidos, ventas, comisión, calificación e historial. Permisos por persona (crear citas, cobrar, ver ganancias, ver clientes) |
+| Seguridad | Historial de cambios (quién cambió qué) y respaldo descargable de toda la información |
+
+La web nueva funciona también con la API anterior: las pestañas y opciones nuevas aparecen solas cuando la API publicada es la v6.
+
 ## Configuración desde el teléfono
 
 En **Panel → Configuración** el dueño, o cualquier administrador, cambia:
@@ -138,6 +159,13 @@ En **Panel → Configuración** el dueño, o cualquier administrador, cambia:
 | Horario y reglas | Días y horas, almuerzo, duración de la cita, tolerancia y anticipación |
 | Equipo | Agregar personas, nombre, apodo, foto, WhatsApp, PIN (temporal o fijo), si atiende clientes, si es administrador, desactivar y eliminar (solo si nunca tuvo citas) |
 | Usuarios con correo | Dar o quitar acceso al panel a otros correos. Si Resend está configurado, les llega un correo con el enlace. Los correos de `OWNER_EMAIL` no se pueden quitar desde aquí |
+| Logo y nombre → Color | Color de acento de toda la app |
+| Datos del negocio → Teléfono | Número para llamadas, con botón Llamar en el inicio |
+| Equipo (cada persona) | Descripción, especialidades, horario propio por día, comisión % y permisos |
+| Vacaciones y feriados | Días que cierra toda la barbería o que un barbero no viene; avisa si hay citas en esos días |
+| Reservas y pagos | Confirmar las citas solas o a mano, hasta cuánto antes se puede cancelar o cambiar, política de cancelación, métodos de pago aceptados |
+| Avisos a clientes | Cuánto antes va el recordatorio y el texto de cada aviso (reservada, confirmada, recordatorio, cambio, cancelada) |
+| Seguridad y respaldo | Historial de cambios y descarga del respaldo |
 
 **Comprobante de pago**: desde la pantalla de su cita el cliente sube la captura de la transferencia (o la manda por WhatsApp si la barbería tiene número). Al barbero de la cita y a los administradores les llega un aviso y en la agenda ven «Pagó por transferencia · Ver captura». La imagen es privada: solo se ve con sesión y se borra a los 90 días.
 
@@ -198,6 +226,6 @@ Para conectar: crea una app en Meta for Developers con el producto WhatsApp, reg
 
 ## Pendiente
 
-- Notificaciones push del navegador. Hoy la pantalla de la cita vibra y suena al cambiar de estado si está abierta, y los avisos van por WhatsApp.
+- Pago en línea con tarjeta. Hoy se registra en la caja lo cobrado en la barbería o por transferencia.
 - Actualización instantánea con WebSocket. Hoy las pantallas se refrescan solas cada 15 a 30 segundos.
 - Cobro del recargo en línea. Hoy se suma al total y se paga en la barbería.

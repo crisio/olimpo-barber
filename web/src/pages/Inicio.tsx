@@ -1,8 +1,9 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
-import { L, cuandoTexto, diaSemana, diaTexto, duracion, hora12, memoria, sumarDias } from '../api';
+import { L, cuandoTexto, cuenta, diaSemana, diaTexto, duracion, hora12, memoria, sumarDias } from '../api';
 import { Aviso, Cargando, Logo, Pagina, useDatos } from '../ui';
 import Transferencia from '../Transferencia';
+import { Foto, Galeria, Nota, Resena, Retrato, TarjetaPromo, fechaCorta } from '../catalogo';
 
 export function estadoHorario(horario: Record<string, [string, string] | null>, ahora: string) {
   const hoy = ahora.slice(0, 10), hm = ahora.slice(11);
@@ -32,6 +33,11 @@ export default function Inicio() {
   if (error && !datos) return <Pagina><Logo /><div className="mt-6"><Aviso>{error.message}</Aviso></div></Pagina>;
   if (!datos) return <Pagina><Logo /><Cargando /></Pagina>;
   const { barberia: b, servicios, proxima_libre, ahora } = datos;
+  const promos: any[] = datos.promociones ?? [], fotos: any[] = datos.galeria ?? [], resenas: any[] = datos.resenas ?? [];
+  const barberos: any[] = datos.barberos ?? [];
+  const cerrados: any[] = (datos.cerrados ?? []).filter((x: any) => x.desde <= sumarDias(ahora.slice(0, 10), 14));
+  const conCuenta = !!cuenta.leer();
+  const v6 = (datos.version ?? 0) >= 6; // cuentas y perfiles llegan con la API nueva
   const h = estadoHorario(b.horario, ahora);
   const viva = mia?.cita && ['agendada', 'en_atencion', 'no_llego'].includes(mia.cita.estado) && !mia.cita.recuperada;
 
@@ -50,7 +56,10 @@ export default function Inicio() {
 
   return (
     <Pagina>
-      <header className="pt-4 text-center">
+      <div className="flex justify-end">
+        {v6 && <Link to="/cuenta" className="text-xs uppercase tracking-[.2em] text-tenue underline-offset-4 hover:underline">{conCuenta ? 'Mi cuenta' : 'Entrar'}</Link>}
+      </div>
+      <header className="pt-1 text-center">
         <Logo grande />
         {b.descripcion && <p className="cursiva mx-auto mt-6 max-w-xs text-2xl leading-snug text-crema/90">{b.descripcion}</p>}
         <div className="mt-6 flex flex-col items-center gap-1.5 text-sm">
@@ -92,8 +101,24 @@ export default function Inicio() {
         <Link to="/agendar" className={`btn btn-primario mt-4 !min-h-16 ${b.agenda_abierta ? '' : 'pointer-events-none opacity-40'}`} aria-disabled={!b.agenda_abierta}>
           Agendar mi cita
         </Link>
-        <p className="mt-4 text-[.7rem] uppercase tracking-[.22em] text-tenue">Gratis · sin descargar nada · sin crear cuenta</p>
+        <p className="mt-4 text-[.7rem] uppercase tracking-[.22em] text-tenue">Gratis · sin descargar nada · cuenta opcional</p>
+        {cerrados.map((x) => (
+          <div key={x.desde} className="mt-3"><Aviso tono="info">Cerrado {x.desde === x.hasta ? `el ${fechaCorta(x.desde)}` : `del ${fechaCorta(x.desde)} al ${fechaCorta(x.hasta)}`}{x.motivo ? ` · ${x.motivo}` : ''}</Aviso></div>
+        ))}
       </section>
+
+      {promos.length > 0 && (
+        <section className="mt-16" aria-labelledby="titulo-promos">
+          <div className="text-center">
+            <div className="etiqueta">Ofertas</div>
+            <h2 id="titulo-promos" className="titulo mt-2 text-3xl">Promociones</h2>
+          </div>
+          <div className="mt-6 grid gap-3">
+            {promos.map((p) => <TarjetaPromo key={p.id} p={p} servicios={servicios}
+              onAgendar={b.agenda_abierta ? () => nav(`/agendar${p.servicios?.length ? `?servicios=${p.servicios.join(',')}` : ''}`) : undefined} />)}
+          </div>
+        </section>
+      )}
 
       <section className="mt-16" aria-labelledby="titulo-servicios">
         <div className="text-center">
@@ -101,17 +126,77 @@ export default function Inicio() {
           <h2 id="titulo-servicios" className="titulo mt-2 text-3xl">Nuestra carta</h2>
         </div>
         <ul className="mt-6 grid gap-2">
-          {servicios.map((s: any) => (
-            <li key={s.id} className="flex items-baseline justify-between gap-4 rounded-2xl bg-carta px-5 py-4">
-              <div className="min-w-0">
-                <div className="display text-[1.6rem]">{s.nombre}</div>
-                {s.descripcion && <div className="mt-1 text-sm text-tenue">{s.descripcion}</div>}
+          {servicios.map((s: any) => {
+            const pausado = s.disponible === 0;
+            const info = [b.duracion_por_servicio && s.duracion_min ? duracion(s.duracion_min) : '', s.opciones?.length ? s.opciones.join(' · ') : ''].filter(Boolean).join(' · ');
+            const cuerpo = (<>
+              {s.foto_key && <Foto clave={s.foto_key} alt={s.nombre} className={`h-20 w-20 shrink-0 rounded-xl ${pausado ? 'opacity-40 grayscale' : ''}`} />}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className={`display text-[1.6rem] ${pausado ? 'text-tenue' : ''}`}>{s.nombre}</div>
+                  <div className={`display shrink-0 text-[1.6rem] ${pausado ? 'text-tenue line-through' : 'text-oro'}`}>{L(s.precio_l)}</div>
+                </div>
+                {s.descripcion && <div className="mt-1 text-sm text-crema/80">{s.descripcion}</div>}
+                {info && <div className="mt-1 text-xs uppercase tracking-[.14em] text-tenue">{info}</div>}
+                {pausado && <div className="mt-2 text-sm text-oro">{s.aviso || 'No disponible por el momento.'}</div>}
               </div>
-              <div className="display shrink-0 text-[1.6rem] text-oro">{L(s.precio_l)}</div>
-            </li>
-          ))}
+            </>);
+            return (
+              <li key={s.id}>
+                {pausado || !b.agenda_abierta
+                  ? <div className="flex items-start gap-4 rounded-2xl bg-carta px-5 py-4">{cuerpo}</div>
+                  : <Link to={`/agendar?servicios=${s.id}`} className="flex items-start gap-4 rounded-2xl bg-carta px-5 py-4 transition-colors hover:bg-carta/70">{cuerpo}</Link>}
+              </li>
+            );
+          })}
         </ul>
       </section>
+
+      {barberos.length > 0 && (
+        <section className="mt-16" aria-labelledby="titulo-equipo">
+          <div className="text-center">
+            <div className="etiqueta">El equipo</div>
+            <h2 id="titulo-equipo" className="titulo mt-2 text-3xl">Nuestros barberos</h2>
+          </div>
+          <ul className="mt-6 grid gap-2">
+            {barberos.map((x) => (
+              <li key={x.id}>
+                <Link to={v6 ? `/equipo/${x.id}` : `/agendar?barbero=${x.id}`} className="flex items-center gap-4 rounded-2xl bg-carta px-5 py-4">
+                  <Retrato clave={x.foto_key} nombre={x.nombre} />
+                  <div className="min-w-0 flex-1">
+                    <div className="display text-2xl">{x.nombre}{x.apodo ? <span className="cursiva text-tenue"> “{x.apodo}”</span> : null}</div>
+                    {x.especialidades && <div className="truncate text-sm text-tenue">{x.especialidades}</div>}
+                    <Nota promedio={x.promedio} cuantas={x.resenas} />
+                  </div>
+                  <span className="text-tenue" aria-hidden="true">›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {fotos.length > 0 && (
+        <section className="mt-16" aria-labelledby="titulo-galeria">
+          <div className="text-center">
+            <div className="etiqueta">Trabajos</div>
+            <h2 id="titulo-galeria" className="titulo mt-2 text-3xl">Galería</h2>
+          </div>
+          <div className="mt-6"><Galeria fotos={fotos} /></div>
+        </section>
+      )}
+
+      {resenas.length > 0 && (
+        <section className="mt-16" aria-labelledby="titulo-resenas">
+          <div className="text-center">
+            <div className="etiqueta">Opiniones</div>
+            <h2 id="titulo-resenas" className="titulo mt-2 text-3xl">Lo que dicen</h2>
+          </div>
+          <ul className="mt-6 grid gap-2">
+            {resenas.slice(0, 6).map((r, i) => <Resena key={i} r={{ ...r, barbero: barberos.find((x) => x.id === r.barbero_id)?.nombre }} />)}
+          </ul>
+        </section>
+      )}
 
       <Transferencia b={b} />
 
@@ -135,6 +220,8 @@ export default function Inicio() {
       <footer className="mt-20 text-center">
         <div className="marca text-sm uppercase tracking-[.4em] text-crema/70">{b.nombre}</div>
         <nav className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 text-xs uppercase tracking-[.18em] text-tenue">
+          {v6 && <Link to="/cuenta">Mi cuenta</Link>}
+          <Link to="/ayuda">Ayuda</Link>
           <Link to="/privacidad">Privacidad</Link>
           <Link to="/barbero">Soy barbero</Link>
           <Link to="/dueno">Soy el dueño</Link>
@@ -147,6 +234,7 @@ export default function Inicio() {
 /** WhatsApp y redes sociales del negocio, si el dueño los configuró. */
 function Contacto({ b }: { b: any }) {
   const redes = [
+    b.telefono && { texto: 'Llamar', url: `tel:+504${String(b.telefono).replace(/\D/g, '')}` },
     b.whatsapp_numero && { texto: 'WhatsApp', url: `https://wa.me/${b.whatsapp_numero}` },
     b.instagram && { texto: 'Instagram', url: `https://instagram.com/${b.instagram}` },
     b.facebook && { texto: 'Facebook', url: /^https?:\/\//.test(b.facebook) ? b.facebook : `https://facebook.com/${b.facebook}` },
@@ -155,8 +243,9 @@ function Contacto({ b }: { b: any }) {
   if (!redes.length) return null;
   return (
     <section className="mt-16 text-center" aria-labelledby="titulo-redes">
-      <div className="etiqueta">Síguenos</div>
-      <h2 id="titulo-redes" className="titulo mt-2 text-3xl">Estamos en</h2>
+      <div className="etiqueta">Contacto</div>
+      <h2 id="titulo-redes" className="titulo mt-2 text-3xl">Escríbenos</h2>
+      {b.telefono && <p className="mt-2 text-tenue">Teléfono +504 {b.telefono}</p>}
       <div className="mt-6 grid grid-cols-2 gap-2">
         {redes.map((r) => (
           <a key={r.texto} href={r.url} target="_blank" rel="noopener noreferrer" className="btn btn-linea !min-h-12">{r.texto}</a>

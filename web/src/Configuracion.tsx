@@ -2,14 +2,15 @@
 // logo y nombre, datos del negocio, precios, horario, equipo y usuarios con correo.
 import { ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { DEMO, L, api, duracion, hora12, rangoTexto } from './api';
-import { quitarImagen, subirImagen } from './imagen';
+import { DEMO, L, api, duracion, hora12, metodosDe, rangoTexto } from './api';
+import { quitarFoto, quitarImagen, subirFoto, subirImagen } from './imagen';
 import { aMarca, refrescarMarca, urlArchivo } from './marca';
 import { Aviso, Cargando, Carta, Confirmar, Interruptor, Logo, useDatos } from './ui';
 import { BANCOS, Cuenta, MONEDAS, OTRO, TIPOS, bancoDe } from './bancos';
 import { SelloBanco } from './Transferencia';
+import { Seguridad } from './Negocio';
 
-type Seccion = 'marca' | 'negocio' | 'precios' | 'cuentas' | 'horario' | 'duracion' | 'equipo' | 'usuarios';
+type Seccion = 'marca' | 'negocio' | 'precios' | 'cuentas' | 'horario' | 'duracion' | 'equipo' | 'usuarios' | 'libres' | 'reservas' | 'avisos' | 'seguridad';
 type Mensaje = { tono: 'verde' | 'rojo'; texto: string } | null;
 type Ctx = {
   datos: any; b: any; nueva: boolean; conCuentas: boolean; conDuracion: boolean; yo: any;
@@ -59,6 +60,7 @@ export default function Configuracion({ yo }: { yo: any }) {
   const ctx: Ctx = { datos, b, nueva, conCuentas, conDuracion, yo, correr, guardarBarberia, avisar: setMsj, volver: () => setSec(null) };
 
   const abiertos = ORDEN_DIAS.filter((i) => b.horario[i]);
+  const v6 = (datos.version ?? 0) >= 6;
   const servicios = datos.servicios.filter((s: any) => s.activo);
   return (
     <div>
@@ -92,7 +94,14 @@ export default function Configuracion({ yo }: { yo: any }) {
             <Fila icono="duracion" titulo="Duración de las citas" resumen={resumenDuracion(datos)} onClick={() => setSec('duracion')} />
             <Fila icono="equipo" titulo="Equipo" resumen={`${datos.barberos.filter((x: any) => x.activo).length} activos · barberos y administradores`} onClick={() => setSec('equipo')} />
             <Fila icono="correo" titulo="Usuarios con correo" resumen={nueva ? 'Quién entra al panel con su correo' : 'Se activa al publicar la API nueva'} onClick={() => setSec('usuarios')} deshabilitada={!nueva} />
+            {v6 && (<>
+              <Fila icono="reloj" titulo="Vacaciones y feriados" resumen="Días que cierra la barbería o que un barbero no viene" onClick={() => setSec('libres')} />
+              <Fila icono="precio" titulo="Reservas y pagos" resumen={`${b.confirmar_auto ? 'Se confirman solas' : 'Las confirmas tú'} · ${metodosDe(b).length} métodos de pago${b.cancelar_antes_min ? ` · cancelar ${duracion(b.cancelar_antes_min)} antes` : ''}`} onClick={() => setSec('reservas')} />
+              <Fila icono="correo" titulo="Avisos a clientes" resumen={`Recordatorio ${b.recordatorio_min ? `${duracion(b.recordatorio_min)} antes` : 'apagado'} · mensajes`} onClick={() => setSec('avisos')} />
+              <Fila icono="equipo" titulo="Seguridad y respaldo" resumen="Historial de cambios · descargar respaldo" onClick={() => setSec('seguridad')} />
+            </>)}
           </ul>
+          <p className="mt-4 text-center text-sm text-tenue"><Link className="underline" to="/ayuda">Cómo se usa la app</Link></p>
           <p className="mt-4 text-center text-sm text-tenue"><Link className="underline" to="/">Ver la página de inicio como cliente</Link></p>
         </>
       )}
@@ -104,6 +113,10 @@ export default function Configuracion({ yo }: { yo: any }) {
       {sec === 'duracion' && <SecDuracion ctx={ctx} />}
       {sec === 'equipo' && <SecEquipo ctx={ctx} />}
       {sec === 'usuarios' && <SecUsuarios ctx={ctx} />}
+      {sec === 'libres' && <SecLibres ctx={ctx} />}
+      {sec === 'reservas' && <SecReservas ctx={ctx} />}
+      {sec === 'avisos' && <SecAvisos ctx={ctx} />}
+      {sec === 'seguridad' && <Sub titulo="Seguridad y respaldo" volver={ctx.volver}><Seguridad /></Sub>}
     </div>
   );
 }
@@ -190,6 +203,7 @@ function SecMarca({ ctx }: { ctx: Ctx }) {
     marca_titulo: b.marca_titulo ?? 'OLIMPO',
     marca_subtitulo: b.marca_subtitulo ?? 'BARBER CLUB',
     logo_con_texto: b.logo_con_texto ?? 1,
+    ...((ctx.datos.version ?? 0) >= 6 ? { color: b.color ?? '' } : {}),
   };
   const [f, setF] = useState(inicial);
   const [subiendo, setSubiendo] = useState(false);
@@ -237,6 +251,19 @@ function SecMarca({ ctx }: { ctx: Ctx }) {
           </Campo>
         </div>
       </Carta>
+      {'color' in f && (
+        <Carta>
+          <h3 className="titulo text-2xl">Color de acento</h3>
+          <p className="mt-1 text-sm text-tenue">El color de los botones dorados, rótulos y precios en toda la app.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {['', '#d4af37', '#b87333', '#a8a9ad', '#8c2f39', '#3f7d5a', '#2f5d8c'].map((c) => (
+              <button key={c || 'original'} aria-pressed={(f as any).color === c} aria-label={c || 'Dorado original'} onClick={() => setF({ ...f, color: c } as any)}
+                className={`h-10 w-10 rounded-full border-2 ${(f as any).color === c ? 'border-crema' : 'border-transparent'}`} style={{ background: c || '#c9a96a' }} />
+            ))}
+            <label className="flex items-center gap-2 text-sm text-tenue">Otro<input type="color" className="h-10 w-12 rounded" value={(f as any).color || '#c9a96a'} onChange={(e) => setF({ ...f, color: e.target.value } as any)} /></label>
+          </div>
+        </Carta>
+      )}
       {quitar && <Confirmar titulo="¿Quitar el logo?" texto="Vuelve a mostrarse el emblema original de Olimpo." si="Sí, quitar"
         onNo={() => setQuitar(false)} onSi={async () => { setQuitar(false); await ctx.correr(async () => { await quitarImagen(); await refrescarMarca(); }, 'Logo quitado.'); }} />}
     </Sub>
@@ -250,8 +277,9 @@ function SecNegocio({ ctx }: { ctx: Ctx }) {
     descripcion: b.descripcion ?? '', direccion: b.direccion ?? '', mapa_url: b.mapa_url ?? '',
     whatsapp_numero: String(b.whatsapp_numero ?? '').replace(/^504/, ''),
     instagram: b.instagram ?? '', facebook: b.facebook ?? '', tiktok: b.tiktok ?? '',
+    ...((ctx.datos.version ?? 0) >= 6 ? { telefono: String(b.telefono ?? '').replace(/^504/, '') } : {}),
   };
-  const [f, setF] = useState(inicial);
+  const [f, setF] = useState<any>(inicial);
   const telOk = !f.whatsapp_numero || soloDigitos(f.whatsapp_numero, 20).length === 8 || soloDigitos(f.whatsapp_numero, 20).length >= 11;
   const campo = (k: keyof typeof f, props: object = {}) => (
     <input className="campo" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} {...props} />
@@ -281,6 +309,14 @@ function SecNegocio({ ctx }: { ctx: Ctx }) {
             </div>
           </Campo>
           {!telOk && <p className="-mt-2 text-sm text-rojo">El número debe tener 8 dígitos.</p>}
+          {'telefono' in f && (
+            <Campo etiqueta="Teléfono para llamadas (opcional)" ayuda="Aparece en el inicio con un botón Llamar.">
+              <div className="flex gap-2">
+                <span className="campo !w-auto text-tenue">+504</span>
+                <input className="campo" inputMode="numeric" maxLength={9} value={f.telefono} onChange={(e) => setF({ ...f, telefono: e.target.value.replace(/[^\d-]/g, '') })} placeholder="2222-2222" />
+              </div>
+            </Campo>
+          )}
           <Campo etiqueta="Instagram" ayuda={soloNueva}>{campo('instagram', { placeholder: '@olimpobarberclub', autoCapitalize: 'none', disabled: !nueva })}</Campo>
           <Campo etiqueta="Facebook" ayuda={soloNueva ?? 'El nombre de la página o el enlace completo.'}>{campo('facebook', { placeholder: 'olimpobarberclub', autoCapitalize: 'none', disabled: !nueva })}</Campo>
           <Campo etiqueta="TikTok" ayuda={soloNueva}>{campo('tiktok', { placeholder: '@olimpobarberclub', autoCapitalize: 'none', disabled: !nueva })}</Campo>
@@ -336,15 +372,30 @@ function PrecioCampo({ valor, onCambio, etiqueta }: { valor: string; onCambio: (
 }
 
 function TarjetaServicio({ s, ctx, onSubir, onBajar, onListo }: { s: any; ctx: Ctx; onSubir?: () => void; onBajar?: () => void; onListo?: () => void }) {
-  const inicial = { nombre: s.nombre, descripcion: s.descripcion ?? '', precio_l: String(s.precio_l ?? ''), activo: s.activo ? 1 : 0 };
+  const inicial = {
+    nombre: s.nombre, descripcion: s.descripcion ?? '', precio_l: String(s.precio_l ?? ''), activo: s.activo ? 1 : 0,
+    opciones: (s.opciones ?? []).join(', '), barberos: (s.barberos ?? []) as number[], disponible: s.disponible === 0 ? 0 : 1,
+    aviso: s.aviso ?? '', mostrar_no_disponible: s.mostrar_no_disponible === 0 ? 0 : 1,
+  };
   const [x, setX] = useState(inicial);
   const [borrar, setBorrar] = useState(false);
+  const [mas, setMas] = useState(false);
+  const [subiendo, setSubiendo] = useState(false);
   const nuevo = !s.id;
-  const valido = x.nombre.trim().length >= 2 && x.precio_l !== '';
+  const v6 = (ctx.datos.version ?? 0) >= 6;
+  const listaOpciones = x.opciones.split(',').map((o: string) => o.trim()).filter(Boolean);
+  const valido = x.nombre.trim().length >= 2 && x.precio_l !== '' && listaOpciones.length !== 1;
+  const equipo = ctx.datos.barberos.filter((b: any) => b.activo && b.atiende);
   async function guardar() {
-    const r = await ctx.correr(() => api('/servicios', { ...s, ...x, precio_l: Number(x.precio_l), activo: !!x.activo }),
-      nuevo ? `${x.nombre.trim()} agregado.` : `${x.nombre.trim()}: guardado.`);
+    const r = await ctx.correr(() => api('/servicios', {
+      ...s, ...x, precio_l: Number(x.precio_l), activo: !!x.activo, opciones: listaOpciones, disponible: !!x.disponible, mostrar_no_disponible: !!x.mostrar_no_disponible,
+    }), nuevo ? `${x.nombre.trim()} agregado.` : `${x.nombre.trim()}: guardado.`);
     if (r && nuevo) onListo?.();
+  }
+  async function foto(f: File) {
+    setSubiendo(true);
+    await ctx.correr(() => subirFoto(f, { servicio: s.id }), 'Foto guardada.');
+    setSubiendo(false);
   }
   return (
     <section className={`rounded-2xl border bg-carta p-4 ${nuevo ? 'border-oro' : 'border-borde'} ${x.activo ? '' : 'opacity-70'}`}>
@@ -356,6 +407,40 @@ function TarjetaServicio({ s, ctx, onSubir, onBajar, onListo }: { s: any; ctx: C
       </div>
       <input aria-label="Descripción" className="campo mt-2 !text-base" maxLength={120} value={x.descripcion} placeholder="Descripción corta (opcional)"
         onChange={(e) => setX({ ...x, descripcion: e.target.value })} />
+      {v6 && !x.disponible && <p className="mt-2 text-sm text-oro">No disponible ahora{x.aviso ? `: “${x.aviso}”` : ''}.</p>}
+      {v6 && (mas ? (
+        <div className="mt-3 grid gap-3 rounded-xl border border-borde p-3">
+          {!nuevo && (
+            <div className="flex items-center gap-3">
+              {s.foto_key ? <img src={urlArchivo(s.foto_key)!} alt="" className="h-16 w-16 rounded-lg object-cover" /> : <span className="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-borde text-xs text-tenue">Sin foto</span>}
+              <ElegirImagen texto={s.foto_key ? 'Cambiar foto' : 'Agregar foto'} ocupado={subiendo} onArchivo={foto} clase="btn btn-linea !min-h-11 !w-auto" />
+              {s.foto_key && <button className="text-sm text-tenue underline" onClick={() => ctx.correr(() => quitarFoto({ servicio: s.id }), 'Foto quitada.')}>Quitar</button>}
+            </div>
+          )}
+          <Campo etiqueta="Opciones (separadas por coma)" ayuda="Para un servicio con variantes al mismo precio y tiempo, como Colocho: “Colocho, Ondulación, Semiondulación”. El cliente elige una.">
+            <input className="campo !text-base" maxLength={200} value={x.opciones} onChange={(e) => setX({ ...x, opciones: e.target.value })} placeholder="Sin opciones" />
+          </Campo>
+          {listaOpciones.length === 1 && <p className="-mt-2 text-sm text-rojo">Pon al menos dos opciones, o ninguna.</p>}
+          {equipo.length > 1 && (
+            <Campo etiqueta="Quién lo hace" ayuda="Sin marcar ninguno, lo hacen todos.">
+              <div className="flex flex-wrap gap-2">
+                {equipo.map((b: any) => {
+                  const on = x.barberos.includes(b.id);
+                  return <button key={b.id} aria-pressed={on} onClick={() => setX({ ...x, barberos: on ? x.barberos.filter((i: number) => i !== b.id) : [...x.barberos, b.id] })}
+                    className={`rounded-full border px-3 py-1.5 text-sm ${on ? 'border-oro bg-oro/[.15]' : 'border-borde'}`}>{b.nombre}</button>;
+                })}
+              </div>
+            </Campo>
+          )}
+          <Interruptor activo={!!x.disponible} onCambio={(v) => setX({ ...x, disponible: v ? 1 : 0 })} etiqueta="Disponible para reservar"
+            detalle="Apágalo si se acabó el producto o no hay quien lo haga por unos días." />
+          {!x.disponible && (<>
+            <Campo etiqueta="Aviso para el cliente"><input className="campo !text-base" maxLength={140} value={x.aviso} onChange={(e) => setX({ ...x, aviso: e.target.value })} placeholder="Sin tinte esta semana. Vuelve pronto." /></Campo>
+            <Interruptor activo={!!x.mostrar_no_disponible} onCambio={(v) => setX({ ...x, mostrar_no_disponible: v ? 1 : 0 })} etiqueta="Mostrarlo con el aviso"
+              detalle={x.mostrar_no_disponible ? 'Se ve en la carta, tachado, con tu aviso.' : 'Se oculta hasta que lo vuelvas a activar.'} />
+          </>)}
+        </div>
+      ) : <button className="mt-2 text-sm text-oro underline" onClick={() => setMas(true)}>Foto, opciones, quién lo hace y disponibilidad</button>)}
       {!nuevo && (
         <div className="mt-2 flex items-center gap-2">
           <div className="flex-1"><Interruptor activo={!!x.activo} onCambio={(v) => setX({ ...x, activo: v ? 1 : 0 })} etiqueta="Visible" /></div>
@@ -718,11 +803,18 @@ function SecEquipo({ ctx }: { ctx: Ctx }) {
 
 function EditarPersona({ x, ctx, esYo, onVolver, onCreado }: { x: any; ctx: Ctx; esYo: boolean; onVolver: () => void; onCreado: (id: number) => void }) {
   const nuevo = !x.id;
+  const v6 = (ctx.datos.version ?? 0) >= 6;
+  const general = ctx.b.horario;
   const inicial = {
     nombre: x.nombre ?? '', apodo: x.apodo ?? '', telefono: String(x.telefono ?? '').replace(/^504/, ''),
     atiende: x.atiende !== 0, es_admin: !!x.es_admin, activo: x.activo !== 0,
+    ...(v6 ? {
+      descripcion: x.descripcion ?? '', especialidades: x.especialidades ?? '', comision_pct: String(x.comision_pct ?? 0),
+      permisos: { crear_citas: true, cobrar: true, ver_ganancias: true, ver_clientes: false, ...(x.permisos ?? {}) },
+      propio: !!x.horario, horario: (x.horario ?? general) as Record<string, [string, string] | null>,
+    } : {}),
   };
-  const [f, setF] = useState(inicial);
+  const [f, setF] = useState<any>(inicial);
   const [pin, setPin] = useState('');
   const [temporal, setTemporal] = useState(!esYo);
   const [subiendo, setSubiendo] = useState(false);
@@ -735,7 +827,10 @@ function EditarPersona({ x, ctx, esYo, onVolver, onCreado }: { x: any; ctx: Ctx;
 
   async function guardar() {
     const r = await ctx.correr(
-      () => api<any>('/barberos', { ...x, ...f, telefono: f.telefono || null, pin: pin || undefined, pin_temporal: temporal }),
+      () => api<any>('/barberos', {
+        ...x, ...f, telefono: f.telefono || null, pin: pin || undefined, pin_temporal: temporal,
+        ...(v6 ? { comision_pct: Number(f.comision_pct) || 0, horario: f.propio ? f.horario : null } : {}),
+      }),
       nuevo ? `${f.nombre.trim()} agregado.${pin ? '' : ' Ponle un PIN para que pueda entrar.'}` : 'Guardado.');
     if (!r) return;
     setPin('');
@@ -776,6 +871,63 @@ function EditarPersona({ x, ctx, esYo, onVolver, onCreado }: { x: any; ctx: Ctx;
           {!telOk && <p className="-mt-2 text-sm text-rojo">El número debe tener 8 dígitos.</p>}
         </div>
       </Carta>
+      {v6 && f.atiende && (
+        <Carta>
+          <h3 className="titulo text-2xl">Perfil público</h3>
+          <div className="mt-3 grid gap-4">
+            <Campo etiqueta="Especialidades" ayuda="Separadas por coma. Se ven en su perfil.">
+              <input className="campo" maxLength={160} value={f.especialidades} onChange={(e) => setF({ ...f, especialidades: e.target.value })} placeholder="Fade, diseños, barba clásica" />
+            </Campo>
+            <Campo etiqueta="Descripción">
+              <textarea className="campo min-h-20" maxLength={400} value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} placeholder="10 años de experiencia en cortes modernos." />
+            </Campo>
+          </div>
+        </Carta>
+      )}
+      {v6 && f.atiende && (
+        <Carta>
+          <h3 className="titulo text-2xl">Horario</h3>
+          <div className="mt-2"><Interruptor activo={f.propio} onCambio={(v) => setF({ ...f, propio: v })} etiqueta="Horario propio" detalle={f.propio ? 'Atiende en su propio horario.' : 'Usa el horario general de la barbería.'} /></div>
+          {f.propio && (
+            <ul className="mt-3 grid gap-2">
+              {ORDEN_DIAS.map((d) => {
+                const r = f.horario[String(d)];
+                const poner = (v: [string, string] | null) => setF({ ...f, horario: { ...f.horario, [String(d)]: v } });
+                return (
+                  <li key={d} className="flex items-center gap-2">
+                    <label className="flex w-28 shrink-0 items-center gap-2 text-sm"><input type="checkbox" checked={!!r} onChange={(e) => poner(e.target.checked ? (general[String(d)] ?? ['09:00', '18:00']) : null)} />{DIAS[d]}</label>
+                    {r ? (<>
+                      <input type="time" className="campo !min-h-10 !px-2 !text-sm" aria-label={`${DIAS[d]} abre`} value={r[0]} onChange={(e) => poner([e.target.value, r[1]])} />
+                      <input type="time" className="campo !min-h-10 !px-2 !text-sm" aria-label={`${DIAS[d]} cierra`} value={r[1]} onChange={(e) => poner([r[0], e.target.value])} />
+                    </>) : <span className="text-sm text-tenue">Descansa</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-3 text-sm text-tenue">Vacaciones y días libres: Configuración → Vacaciones y feriados.</p>
+        </Carta>
+      )}
+      {v6 && !nuevo && (
+        <Carta>
+          <h3 className="titulo text-2xl">Comisión y permisos</h3>
+          {f.atiende && (
+            <div className="mt-3 flex items-center gap-3">
+              <span className="flex-1 text-sm text-tenue">Comisión sobre sus ventas</span>
+              <input className="campo !w-24 text-right" inputMode="numeric" maxLength={3} aria-label="Porcentaje de comisión" value={f.comision_pct} onChange={(e) => setF({ ...f, comision_pct: soloDigitos(e.target.value, 3) })} />
+              <span>%</span>
+            </div>
+          )}
+          {f.es_admin ? <p className="mt-3 text-sm text-tenue">Un administrador puede hacer todo.</p> : (
+            <div className="mt-3 grid gap-1">
+              <Interruptor activo={!!f.permisos.crear_citas} onCambio={(v) => setF({ ...f, permisos: { ...f.permisos, crear_citas: v } })} etiqueta="Agendar y cambiar citas" detalle="Agregar clientes sin cita y reprogramar las suyas." />
+              <Interruptor activo={!!f.permisos.cobrar} onCambio={(v) => setF({ ...f, permisos: { ...f.permisos, cobrar: v } })} etiqueta="Cobrar" detalle="Registrar pagos y anticipos de sus citas." />
+              <Interruptor activo={!!f.permisos.ver_ganancias} onCambio={(v) => setF({ ...f, permisos: { ...f.permisos, ver_ganancias: v } })} etiqueta="Ver sus ganancias" detalle="La pestaña Mis números." />
+              <Interruptor activo={!!f.permisos.ver_clientes} onCambio={(v) => setF({ ...f, permisos: { ...f.permisos, ver_clientes: v } })} etiqueta="Ver la ficha de los clientes" detalle="Historial y pagos de cada cliente." />
+            </div>
+          )}
+        </Carta>
+      )}
       <Carta>
         <h3 className="titulo text-2xl">PIN de entrada</h3>
         <p className="mt-1 text-sm text-tenue">{x.con_pin ? 'Ya tiene PIN. Escribe uno nuevo solo si quieres cambiarlo.' : 'Sin PIN no puede entrar a la app.'}</p>
@@ -1015,6 +1167,135 @@ function EditarCuenta({ c, nueva, titular, onVolver, onGuardar, onBorrar }: {
       {onBorrar && <button className="btn btn-linea !text-rojo" onClick={() => setBorrar(true)}>Borrar los datos de esta cuenta</button>}
       {borrar && <Confirmar titulo="¿Borrar esta cuenta?" texto={`${banco.nombre}${f.numero ? ` · ${f.numero}` : ''}. Si solo quieres que los clientes no la vean, apaga «Disponible».`} si="Sí, borrar"
         onNo={() => setBorrar(false)} onSi={() => { setBorrar(false); onBorrar?.(); }} />}
+    </Sub>
+  );
+}
+
+// ---------- Vacaciones, descansos y feriados ----------
+function SecLibres({ ctx }: { ctx: Ctx }) {
+  const { datos, recargar } = useDatos<any>('/dias-libres');
+  const hoy = new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10);
+  const [f, setF] = useState({ barbero_id: '' as number | '', desde: hoy, hasta: hoy, motivo: '' });
+  const equipo = ctx.datos.barberos.filter((x: any) => x.activo && x.atiende);
+  async function agregar() {
+    const r = await ctx.correr(() => api('/dias-libres', { ...f, barbero_id: f.barbero_id || null }),
+      (r: any) => r.citas_afectadas ? `Guardado. Ojo: hay ${r.citas_afectadas} ${r.citas_afectadas === 1 ? 'cita agendada' : 'citas agendadas'} en esos días; muévelas o cancélalas en la Agenda.` : 'Guardado.');
+    if (r) { setF({ ...f, motivo: '' }); recargar(); }
+  }
+  return (
+    <Sub titulo="Vacaciones y feriados" volver={ctx.volver}>
+      <p className="text-tenue">Si cierra toda la barbería (feriado), nadie puede agendar esos días. Si es un barbero (vacaciones, descanso), solo él deja de aparecer.</p>
+      <Carta>
+        <div className="grid gap-3">
+          <Campo etiqueta="¿Quién?">
+            <select className="campo" value={f.barbero_id} onChange={(e) => setF({ ...f, barbero_id: Number(e.target.value) || '' })}>
+              <option value="">Toda la barbería (cerrado)</option>
+              {equipo.map((x: any) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+            </select>
+          </Campo>
+          <div className="grid grid-cols-2 gap-2">
+            <Campo etiqueta="Desde"><input type="date" className="campo" value={f.desde} min={hoy} onChange={(e) => setF({ ...f, desde: e.target.value, hasta: f.hasta < e.target.value ? e.target.value : f.hasta })} /></Campo>
+            <Campo etiqueta="Hasta"><input type="date" className="campo" value={f.hasta} min={f.desde} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></Campo>
+          </div>
+          <Campo etiqueta="Motivo (opcional, lo ven los clientes)"><input className="campo" maxLength={60} value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} placeholder="Navidad · Vacaciones" /></Campo>
+          <button className="btn btn-primario" disabled={!f.desde || !f.hasta} onClick={agregar}>Agregar</button>
+        </div>
+      </Carta>
+      {!datos ? <Cargando /> : !datos.dias_libres.length ? <p className="text-tenue">No hay días libres próximos.</p> : (
+        <ul className="divide-y divide-borde overflow-hidden rounded-2xl border border-borde bg-carta">
+          {datos.dias_libres.map((x: any) => (
+            <li key={x.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              <span><b>{x.barbero ?? 'Toda la barbería'}</b><span className="block text-sm text-tenue">{x.desde === x.hasta ? x.desde : `${x.desde} → ${x.hasta}`}{x.motivo ? ` · ${x.motivo}` : ''}</span></span>
+              <button className="text-sm text-rojo underline" onClick={async () => { await ctx.correr(() => api(`/dias-libres/${x.id}`, undefined, 'DELETE'), 'Quitado.'); recargar(); }}>Quitar</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Sub>
+  );
+}
+
+// ---------- Reservas y pagos ----------
+const METODOS_TODOS: [string, string][] = [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia']];
+function SecReservas({ ctx }: { ctx: Ctx }) {
+  const { b } = ctx;
+  const inicial = {
+    confirmar_auto: b.confirmar_auto ? 1 : 0, politica_cancelacion: b.politica_cancelacion ?? '', cancelar_antes_min: Number(b.cancelar_antes_min) || 0,
+    metodos_pago: metodosDe(b),
+  };
+  const [f, setF] = useState(inicial);
+  return (
+    <Sub titulo="Reservas y pagos" volver={ctx.volver}
+      pie={<button className="btn btn-primario" disabled={igual(f, inicial) || !f.metodos_pago.length} onClick={() => ctx.guardarBarberia(f, 'Reglas de reserva guardadas.')}>Guardar</button>}>
+      <Carta>
+        <Interruptor activo={!!f.confirmar_auto} onCambio={(v) => setF({ ...f, confirmar_auto: v ? 1 : 0 })} etiqueta="Confirmar las citas solas"
+          detalle={f.confirmar_auto ? 'Cada reserva queda Confirmada al instante.' : 'Las reservas llegan como Pendiente y las confirmas tú desde la Agenda; al confirmar, al cliente le llega el aviso.'} />
+      </Carta>
+      <Carta>
+        <h3 className="titulo text-2xl">Cancelar o cambiar</h3>
+        <Campo etiqueta="Hasta cuánto antes puede el cliente cancelar o cambiar su cita">
+          <select className="campo" value={f.cancelar_antes_min} onChange={(e) => setF({ ...f, cancelar_antes_min: Number(e.target.value) })}>
+            {[[0, 'Hasta la hora de la cita'], [60, '1 hora antes'], [120, '2 horas antes'], [240, '4 horas antes'], [720, '12 horas antes'], [1440, '1 día antes'], [2880, '2 días antes']].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+          </select>
+        </Campo>
+        <div className="mt-3"><Campo etiqueta="Política (la ve el cliente al reservar y en su cita)">
+          <textarea className="campo min-h-24" maxLength={600} value={f.politica_cancelacion} onChange={(e) => setF({ ...f, politica_cancelacion: e.target.value })}
+            placeholder="Puedes cancelar o cambiar tu cita hasta 2 horas antes. Si no llegas, pierdes tu hora." />
+        </Campo></div>
+      </Carta>
+      <Carta>
+        <h3 className="titulo text-2xl">Métodos de pago</h3>
+        <p className="mt-1 text-sm text-tenue">Los que el cliente puede elegir al reservar y con los que se cobra en la caja.</p>
+        <div className="mt-3 grid gap-1">
+          {METODOS_TODOS.map(([k, t]) => (
+            <Interruptor key={k} activo={f.metodos_pago.includes(k)} etiqueta={t}
+              onCambio={(v) => setF({ ...f, metodos_pago: v ? METODOS_TODOS.map(([m]) => m).filter((m) => m === k || f.metodos_pago.includes(m)) : f.metodos_pago.filter((m) => m !== k) })} />
+          ))}
+        </div>
+        {!f.metodos_pago.length && <p className="mt-2 text-sm text-rojo">Deja al menos uno.</p>}
+      </Carta>
+    </Sub>
+  );
+}
+
+// ---------- Avisos a clientes ----------
+const MENSAJES_BASE: Record<string, [string, string]> = {
+  reservada: ['Al reservar', 'Reservaste en {negocio}: {cuando} con {barbero}. Tu código es {codigo}.'],
+  confirmada: ['Al confirmar', '{nombre}, tu cita en {negocio} quedó confirmada: {cuando} con {barbero}.'],
+  recordatorio: ['Recordatorio', '{nombre}, tu cita en {negocio} es {cuando} con {barbero}. Llega puntual: después de {tolerancia} min se pierde la hora.'],
+  cambio: ['Si cambia la cita', '{nombre}, tu cita en {negocio} cambió: ahora es {cuando} con {barbero}.'],
+  cancelada: ['Si se cancela', '{nombre}, tu cita en {negocio} de {cuando} se canceló. Puedes reservar otra cuando quieras.'],
+};
+function SecAvisos({ ctx }: { ctx: Ctx }) {
+  const { b } = ctx;
+  const inicial = {
+    recordatorio_min: Number(b.recordatorio_min ?? 60),
+    mensajes: Object.fromEntries(Object.keys(MENSAJES_BASE).map((k) => [k, b.mensajes?.[k] ?? ''])) as Record<string, string>,
+  };
+  const [f, setF] = useState(inicial);
+  return (
+    <Sub titulo="Avisos a clientes" volver={ctx.volver}
+      pie={<button className="btn btn-primario" disabled={igual(f, inicial)} onClick={() => ctx.guardarBarberia(f, 'Avisos guardados.')}>Guardar</button>}>
+      <p className="text-tenue">Los avisos llegan a los clientes que activaron las notificaciones en su cuenta, y por WhatsApp cuando está conectado.</p>
+      <Carta>
+        <Campo etiqueta="Recordatorio antes de la cita">
+          <select className="campo" value={f.recordatorio_min} onChange={(e) => setF({ ...f, recordatorio_min: Number(e.target.value) })}>
+            {[[0, 'No enviar'], [30, '30 minutos antes'], [60, '1 hora antes'], [120, '2 horas antes'], [180, '3 horas antes'], [720, '12 horas antes'], [1440, '1 día antes']].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+          </select>
+        </Campo>
+      </Carta>
+      <Carta>
+        <h3 className="titulo text-2xl">Mensajes</h3>
+        <p className="mt-1 text-sm text-tenue">Déjalos vacíos para usar el texto de siempre. Puedes usar {'{nombre}'}, {'{negocio}'}, {'{cuando}'}, {'{barbero}'}, {'{codigo}'} y {'{tolerancia}'}.</p>
+        <div className="mt-3 grid gap-4">
+          {Object.entries(MENSAJES_BASE).map(([k, [titulo, base]]) => (
+            <Campo key={k} etiqueta={titulo}>
+              <textarea className="campo min-h-20 !text-base" maxLength={400} value={f.mensajes[k]} placeholder={base}
+                onChange={(e) => setF({ ...f, mensajes: { ...f.mensajes, [k]: e.target.value } })} />
+            </Campo>
+          ))}
+        </div>
+      </Carta>
     </Sub>
   );
 }

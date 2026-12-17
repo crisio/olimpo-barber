@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { L, api, diaTexto, hora12, minutosEntre, sumarDias, sumarMin } from './api';
+import { L, METODOS, api, diaTexto, metodosDe, hora12, minutosEntre, serviciosTexto, sumarDias, sumarMin } from './api';
 import Escaner from './Escaner';
 import { urlComprobante } from './imagen';
+import { Calendario, Cobrar, EditarCita, Estado } from './Personal';
 import { Aviso, Cargando, useDatos } from './ui';
 
-const ETIQUETA: Record<string, string> = { agendada: 'Agendada', en_atencion: 'En la silla', terminada: 'Terminada', no_llego: 'No llegó' };
-
-export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
+export default function Agenda({ rol, yo }: { rol: 'barbero' | 'dueno'; yo?: any }) {
   const [fecha, setFecha] = useState<string | null>(null);
+  const [vista, setVista] = useState<'dia' | 'semana' | 'mes'>('dia');
   const [barberoSel, setBarberoSel] = useState<number | null>(null);
+  const [todos, setTodos] = useState(false);
   const ruta = `/agenda?${fecha ? `fecha=${fecha}&` : ''}${barberoSel ? `barbero=${barberoSel}` : ''}`;
   const { datos, error, recargar } = useDatos<any>(ruta, 15000);
   const [fallo, setFallo] = useState('');
@@ -16,6 +17,13 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
   const [manual, setManual] = useState<string | null>(null);
   const [comprobante, setComprobante] = useState<any>(null);
   const [escanear, setEscanear] = useState(false);
+  const [cobrar, setCobrar] = useState<any>(null);
+  const [editar, setEditar] = useState<any>(null);
+  // Con la API nueva (v6) llegar e iniciar la atención son dos pasos, y hay caja, reprogramar y clientes sin cita
+  const v6 = (yo?.version ?? 0) >= 6;
+  const permisos = yo?.permisos ?? { crear_citas: true, cobrar: true };
+  const puedeCobrar = v6 && (rol === 'dueno' || permisos.cobrar);
+  const puedeCrear = rol === 'dueno' || permisos.crear_citas;
   /** Aviso de pago por transferencia, con botón para ver la captura que subió el cliente. */
   const pago = (c: any, grande = false) => c.con_comprobante ? (
     <button className={`mt-2 flex items-center gap-2 rounded-xl border border-verde bg-verde/15 font-semibold ${grande ? 'w-full px-4 py-3 text-lg' : 'px-3 py-1.5 text-sm'}`}
@@ -29,16 +37,24 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
   const citas = datos.citas.filter((c: any) => c.barbero_id === barbero);
   const tol = datos.barberia.tolerancia_min;
   const esHoy = dia === hoy;
+  const activos = datos.barberos.filter((x: any) => x.activo && x.atiende !== 0);
+  const metodos = metodosDe(datos.barberia);
 
   async function hacer(fn: () => Promise<unknown>) {
     setOcupado(true); setFallo('');
     try { await fn(); await recargar(); } catch (e: any) { setFallo(e.message); } finally { setOcupado(false); }
   }
-  const accion = (id: number, a: string) => hacer(() => api(`/citas/${id}/accion`, { accion: a }));
+  const accion = (id: number, a: string) => hacer(async () => {
+    await api(`/citas/${id}/accion`, { accion: a });
+    // Al completar, se ofrece registrar el pago
+    const c = datos.citas.find((x: any) => x.id === id);
+    if (a === 'termine' && puedeCobrar && c && (c.pagado_l ?? 0) < c.total_l) setCobrar({ ...c, estado: 'terminada' });
+  });
   const bloquear = (inicio: string, quitar = false) => hacer(() => api('/bloqueos', { barbero_id: barbero, inicio, quitar }));
 
   const enCurso = citas.find((c: any) => c.estado === 'en_atencion');
-  const siguiente = citas.find((c: any) => c.estado === 'agendada');
+  // El que ya llegó va primero; si no, la siguiente cita de la agenda
+  const siguiente = citas.find((c: any) => c.estado === 'agendada' && c.llego_en) ?? citas.find((c: any) => c.estado === 'agendada');
   const faltanSig = siguiente ? minutosEntre(ahora, siguiente.inicio) : 0;
   const tolVencida = siguiente && faltanSig + tol <= 0;
   const bloqueadas = new Set(datos.bloqueos.filter((x: any) => x.barbero_id === barbero).map((x: any) => x.inicio));
@@ -68,16 +84,31 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
     return datos.bloqueos.find((x: any) => x.barbero_id === barbero && x.inicio === ini)?.fin ?? sumarMin(ini, durBase);
   };
 
+  const verTodos = vista !== 'dia' && todos;
   return (
     <div>
-      {rol === 'dueno' && datos.barberos.filter((x: any) => x.activo && x.atiende !== 0).length > 1 && (
-        <div className="mb-3 flex gap-2 overflow-x-auto">
-          {datos.barberos.filter((x: any) => x.activo && x.atiende !== 0).map((x: any) => (
-            <button key={x.id} aria-pressed={x.id === barbero} onClick={() => setBarberoSel(x.id)}
-              className={`pestana shrink-0 border px-4 py-2 ${x.id === barbero ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{x.apodo || x.nombre}</button>
+      {v6 && (
+        <div className="mb-3 grid grid-cols-3 gap-1 rounded-full border border-borde p-1" role="tablist" aria-label="Vista">
+          {([['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']] as const).map(([v, t]) => (
+            <button key={v} role="tab" aria-selected={vista === v} className={`pestana py-2 ${vista === v ? 'bg-crema text-fondo' : 'text-tenue'}`} onClick={() => setVista(v)}>{t}</button>
           ))}
         </div>
       )}
+      {rol === 'dueno' && activos.length > 1 && (
+        <div className="mb-3 flex gap-2 overflow-x-auto">
+          {vista !== 'dia' && (
+            <button aria-pressed={verTodos} onClick={() => setTodos(true)}
+              className={`pestana shrink-0 border px-4 py-2 ${verTodos ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Todos</button>
+          )}
+          {activos.map((x: any) => (
+            <button key={x.id} aria-pressed={!verTodos && x.id === barbero} onClick={() => { setBarberoSel(x.id); setTodos(false); }}
+              className={`pestana shrink-0 border px-4 py-2 ${!verTodos && x.id === barbero ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{x.apodo || x.nombre}</button>
+          ))}
+        </div>
+      )}
+      {vista !== 'dia' ? (
+        <Calendario vista={vista} barbero={rol === 'dueno' ? (verTodos ? null : barbero) : null} onDia={(f) => { setFecha(f); setVista('dia'); }} />
+      ) : (<>
       <div className="flex items-center justify-between gap-2">
         <button className="btn btn-linea !min-h-12 !w-14" aria-label="Día anterior" onClick={() => setFecha(sumarDias(dia, -1))}>‹</button>
         <button className="display text-3xl first-letter:uppercase" onClick={() => setFecha(null)}>{diaTexto(dia, hoy)}</button>
@@ -90,7 +121,8 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
           <div className="etiqueta">Ahora en la silla</div>
           {enCurso ? (<>
             <div className="display mt-1 text-5xl leading-tight">{enCurso.nombre}</div>
-            <div className="text-lg">{enCurso.servicios.map((s: any) => s.nombre).join(' + ')} · <b>{L(enCurso.total_l)}</b>{enCurso.recargo_l ? ` (incluye recargo ${L(enCurso.recargo_l)})` : ''}</div>
+            <div className="text-lg">{serviciosTexto(enCurso.servicios)} · <b>{L(enCurso.total_l)}</b>{enCurso.recargo_l ? ` (incluye recargo ${L(enCurso.recargo_l)})` : ''}</div>
+            {enCurso.notas && <div className="cursiva mt-1 text-lg text-oro">“{enCurso.notas}”</div>}
             {pago(enCurso, true)}
           </>) : <div className="display mt-1 text-4xl italic text-tenue">Silla libre</div>}
         </div>
@@ -101,10 +133,11 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
               <div className="display mt-1 min-w-0 truncate text-4xl">{siguiente.nombre}</div><div className="shrink-0 text-right"><div className="display whitespace-nowrap text-3xl text-oro">{hora12(siguiente.inicio.slice(11))}</div>
                 {siguiente.fin && <div className="text-xs text-tenue">hasta {hora12(siguiente.fin.slice(11))}</div>}</div>
             </div>
-            <div className="text-lg">{siguiente.servicios.map((s: any) => s.nombre).join(' + ')} · <b>{L(siguiente.total_l)}</b></div>
+            <div className="text-lg">{serviciosTexto(siguiente.servicios)} · <b>{L(siguiente.total_l)}</b></div>
+            {siguiente.notas && <div className="cursiva mt-1 text-lg text-oro">“{siguiente.notas}”</div>}
             {pago(siguiente, true)}
             <div className="mt-1 font-semibold">
-              {faltanSig > 0 ? `Llega en ${faltanSig} min` : tolVencida ? `Tolerancia vencida hace ${-(faltanSig + tol)} min` : `En tolerancia: quedan ${faltanSig + tol} min`}
+              {siguiente.llego_en ? <span className="text-verde">Ya llegó · esperando</span> : faltanSig > 0 ? `Llega en ${faltanSig} min` : tolVencida ? `Tolerancia vencida hace ${-(faltanSig + tol)} min` : `En tolerancia: quedan ${faltanSig + tol} min`}
               {siguiente.no_llegadas > 0 && <span className="text-rojo"> · ha faltado {siguiente.no_llegadas} {siguiente.no_llegadas === 1 ? 'vez' : 'veces'}</span>}
             </div>
             {siguiente.telefono && <a className="btn btn-linea mt-3 !min-h-12" href={waTexto(siguiente)} target="_blank" rel="noreferrer">Avisarle por WhatsApp</a>}
@@ -112,9 +145,11 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button className="btn btn-exito !min-h-24" disabled={ocupado || !siguiente || !!enCurso} onClick={() => accion(siguiente.id, 'llego')}>Llegó</button>
+          {siguiente?.llego_en
+            ? <button className="btn btn-exito !min-h-24" disabled={ocupado || !!enCurso} onClick={() => accion(siguiente.id, 'iniciar')}>Iniciar atención</button>
+            : <button className="btn btn-exito !min-h-24" disabled={ocupado || !siguiente || (!v6 && !!enCurso)} onClick={() => accion(siguiente.id, 'llego')}>Llegó</button>}
           <button className="btn btn-secundario !min-h-24" disabled={ocupado || !enCurso} onClick={() => accion(enCurso.id, 'termine')}>Terminé</button>
-          <button className="btn btn-alerta !min-h-24" disabled={ocupado || !tolVencida} onClick={() => accion(siguiente.id, 'no_llego')}>No llegó</button>
+          <button className="btn btn-alerta !min-h-24" disabled={ocupado || !tolVencida || !!siguiente?.llego_en} onClick={() => accion(siguiente.id, 'no_llego')}>No llegó</button>
           {enPausa
             ? <button className="btn btn-linea !min-h-24 flex-col !gap-0" disabled={ocupado} onClick={() => bloquear(proxBloq.inicio, true)}>Volver<span className="whitespace-nowrap text-base">({hora12(proxBloq.hora)})</span></button>
             : <button className="btn btn-linea !min-h-24 flex-col !gap-0" disabled={ocupado || !proxLibre} onClick={() => bloquear(proxLibre.inicio)}>Pausa{proxLibre && <span className="whitespace-nowrap text-base">({hora12(proxLibre.hora)})</span>}</button>}
@@ -124,6 +159,7 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
           <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M7 12h10" /></svg>
           Escanear QR del cliente</button>
         <p className="mt-2 text-center text-sm text-tenue">El cliente te muestra el QR de su cita y queda recibido. También sirve si llegó antes que otro.</p>
+        {v6 && puedeCrear && <button className="btn btn-linea mt-3" onClick={() => setManual('ahora')}>+ Cliente sin cita</button>}
       </>)}
 
       <h2 className="titulo mt-6 text-3xl">Agenda del día</h2>
@@ -141,20 +177,33 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
                 <div className="min-w-0 flex-1">
                   {cs.map((c: any) => (
                     <div key={c.id} className={c.estado === 'no_llego' ? 'text-tenue' : ''}>
-                      <div className="font-semibold">{c.nombre} <span className="text-sm font-normal text-tenue">· {c.codigo} · {ETIQUETA[c.estado]}{c.origen === 'manual' ? ' · a mano' : ''}</span></div>
-                      <div className="text-sm text-tenue">{c.servicios.map((s: any) => s.nombre).join(' + ')} · {L(c.total_l)}{c.telefono ? ` · +${c.telefono}` : ''}</div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-semibold">{c.nombre}</span><Estado c={c} />
+                        <span className="text-sm font-normal text-tenue">{c.codigo}{c.origen === 'manual' ? ' · a mano' : ''}</span></div>
+                      <div className="text-sm text-tenue">{serviciosTexto(c.servicios)} · {L(c.total_l)}{c.descuento_l > 0 ? ` (−${L(c.descuento_l)})` : ''}{c.telefono ? ` · +${c.telefono}` : ''}</div>
+                      {c.notas && <div className="cursiva text-base text-oro">“{c.notas}”</div>}
+                      {v6 && ['en_atencion', 'terminada'].includes(c.estado) && (
+                        <div className={`text-sm ${(c.pagado_l ?? 0) >= c.total_l ? 'text-verde' : 'text-rojo'}`}>
+                          {(c.pagado_l ?? 0) >= c.total_l ? '✓ Pagado' : `Debe ${L(c.total_l - (c.pagado_l ?? 0))}`}{c.metodo_pago ? ` · eligió ${METODOS[c.metodo_pago]?.toLowerCase() ?? c.metodo_pago}` : ''}
+                        </div>
+                      )}
+                      {v6 && c.estado === 'agendada' && (c.pagado_l ?? 0) > 0 && <div className="text-sm text-verde">Anticipo {L(c.pagado_l)}</div>}
                       {pago(c)}
-                      <div className="mt-1 flex flex-wrap gap-3 text-sm">
-                        {c.estado === 'agendada' && esHoy && !enCurso && <button className="font-semibold underline" disabled={ocupado} onClick={() => accion(c.id, 'llego')}>Atender ahora</button>}
-                        {c.estado === 'agendada' && <button className="underline" disabled={ocupado} onClick={() => accion(c.id, 'cancelar')}>Cancelar</button>}
-                        {c.estado === 'en_atencion' || (c.estado === 'no_llego' && !viva) ? <button className="underline" disabled={ocupado} onClick={() => accion(c.id, 'deshacer')}>Deshacer</button> : null}
+                      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                        {v6 && c.estado === 'agendada' && !c.confirmada_en && <button className="font-semibold text-oro underline" disabled={ocupado} onClick={() => accion(c.id, 'confirmar')}>Confirmar</button>}
+                        {c.estado === 'agendada' && !c.llego_en && esHoy && (v6 || !enCurso) && <button className="font-semibold underline" disabled={ocupado} onClick={() => accion(c.id, 'llego')}>{v6 ? 'Llegó' : 'Atender ahora'}</button>}
+                        {c.estado === 'agendada' && c.llego_en && <button className="font-semibold underline" disabled={ocupado || !!enCurso} onClick={() => accion(c.id, 'iniciar')}>Iniciar atención</button>}
+                        {c.estado === 'en_atencion' && <button className="font-semibold underline" disabled={ocupado} onClick={() => accion(c.id, 'termine')}>Completar</button>}
+                        {puedeCobrar && c.estado !== 'no_llego' && (c.pagado_l ?? 0) < c.total_l && <button className="underline" onClick={() => setCobrar(c)}>{c.estado === 'agendada' && !c.llego_en ? 'Anticipo' : 'Cobrar'}</button>}
+                        {v6 && puedeCrear && c.estado === 'agendada' && !c.llego_en && <button className="underline" onClick={() => setEditar(c)}>Cambiar</button>}
+                        {c.estado === 'agendada' && !c.llego_en && <button className="underline" disabled={ocupado} onClick={() => accion(c.id, 'cancelar')}>Cancelar</button>}
+                        {c.estado === 'en_atencion' || (c.estado === 'agendada' && c.llego_en) || (c.estado === 'no_llego' && !viva) ? <button className="underline" disabled={ocupado} onClick={() => accion(c.id, 'deshacer')}>Deshacer</button> : null}
                         {c.telefono && c.estado === 'agendada' && <a className="underline" href={waTexto(c)} target="_blank" rel="noreferrer">WhatsApp</a>}
                       </div>
                     </div>
                   ))}
                   {!cs.length && bloqueadas.has(ini) && <div className="text-tenue">Bloqueada (pausa) · <button className="underline" disabled={ocupado} onClick={() => bloquear(ini, true)}>Quitar</button></div>}
                   {libre && <div className="flex gap-4 text-sm"><span className="text-tenue">Libre</span>
-                    <button className="font-semibold underline" onClick={() => setManual(ini)}>+ Agregar cliente</button>
+                    {puedeCrear && <button className="font-semibold underline" onClick={() => setManual(ini)}>+ Agregar cliente</button>}
                     <button className="underline" disabled={ocupado} onClick={() => bloquear(ini)}>Bloquear</button></div>}
                   {!cs.length && !libre && !bloqueadas.has(ini) && <div className="text-tenue/60">—</div>}
                 </div>
@@ -163,27 +212,43 @@ export default function Agenda({ rol }: { rol: 'barbero' | 'dueno' }) {
           );
         })}
       </ul>
+      </>)}
       {comprobante && <VerComprobante cita={comprobante} onCerrar={() => setComprobante(null)} />}
       {escanear && <Escaner onCerrar={() => setEscanear(false)} />}
-      {manual && <Manual inicio={manual} barbero={barbero} servicios={datos.servicios.filter((s: any) => s.activo)} onCerrar={(ok) => { setManual(null); if (ok) recargar(); }} />}
+      {manual && <Manual inicio={manual === 'ahora' ? null : manual} barbero={barbero} servicios={datos.servicios.filter((s: any) => s.activo && s.disponible !== 0)} metodos={v6 ? metodos : []}
+        onCerrar={(ok) => { setManual(null); if (ok) recargar(); }} />}
+      {cobrar && <Cobrar cita={cobrar} metodos={metodos} dueno={rol === 'dueno'} onCerrar={(ok) => { setCobrar(null); if (ok) recargar(); }} />}
+      {editar && <EditarCita cita={editar} barberos={activos} horario={datos.barberia.horario} dias={Math.max(datos.barberia.dias_anticipacion, 30)} dueno={rol === 'dueno'} hoy={hoy}
+        onCerrar={(ok) => { setEditar(null); if (ok) recargar(); }} />}
     </div>
   );
 }
 
-function Manual({ inicio, barbero, servicios, onCerrar }: { inicio: string; barbero: number; servicios: any[]; onCerrar: (ok: boolean) => void }) {
+/** Agregar un cliente a una hora libre, o uno que llegó sin cita (inicio = null: se atiende ya). */
+function Manual({ inicio, barbero, servicios, metodos, onCerrar }: { inicio: string | null; barbero: number; servicios: any[]; metodos: string[]; onCerrar: (ok: boolean) => void }) {
   const [nombre, setNombre] = useState('');
   const [tel, setTel] = useState('');
   const [sel, setSel] = useState<number[]>(servicios[0] ? [servicios[0].id] : []);
+  const [opciones, setOpciones] = useState<Record<number, string>>({});
+  const [notas, setNotas] = useState('');
+  const [metodo, setMetodo] = useState<string | null>(null);
   const [fallo, setFallo] = useState('');
+  const elegidos = servicios.filter((s) => sel.includes(s.id));
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
-    try { await api('/agenda/manual', { nombre, telefono: tel || undefined, servicios: sel, inicio, barbero_id: barbero }); onCerrar(true); }
-    catch (x: any) { setFallo(x.message); }
+    try {
+      await api('/agenda/manual', {
+        nombre, telefono: tel || undefined, servicios: sel, opciones, barbero_id: barbero, notas: notas || undefined, metodo_pago: metodo ?? undefined,
+        ...(inicio ? { inicio } : { sin_cita: true }),
+      });
+      onCerrar(true);
+    } catch (x: any) { setFallo(x.message); }
   }
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Agregar cliente">
-      <form onSubmit={guardar} className="w-full max-w-sm rounded-2xl border border-borde bg-carta p-5">
-        <h2 className="titulo text-3xl">Agregar a las {hora12(inicio.slice(11))}</h2>
+      <form onSubmit={guardar} className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-borde bg-carta p-5">
+        <h2 className="titulo text-3xl">{inicio ? `Agregar a las ${hora12(inicio.slice(11))}` : 'Cliente sin cita'}</h2>
+        {!inicio && <p className="mt-1 text-sm text-tenue">Se atiende ahora mismo: queda “En atención”.</p>}
         {fallo && <div className="mt-2"><Aviso>{fallo}</Aviso></div>}
         <label className="mt-3 block text-sm text-tenue" htmlFor="m-nombre">Nombre</label>
         <input id="m-nombre" className="campo mt-1" value={nombre} maxLength={40} onChange={(e) => setNombre(e.target.value)} autoFocus />
@@ -196,7 +261,27 @@ function Manual({ inicio, barbero, servicios, onCerrar }: { inicio: string; barb
               className={`rounded-xl border px-3 py-2 ${on ? 'border-oro bg-oro/20' : 'border-borde'}`}>{s.nombre} {L(s.precio_l)}</button>;
           })}
         </div>
-        <button className="btn btn-primario mt-4" disabled={nombre.trim().length < 2 || !sel.length}>Guardar cita</button>
+        {elegidos.filter((s) => s.opciones?.length).map((s) => (
+          <div key={s.id} className="mt-3">
+            <div className="text-sm text-tenue">Tipo de {s.nombre.toLowerCase()}</div>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {s.opciones.map((o: string) => (
+                <button type="button" key={o} aria-pressed={(opciones[s.id] ?? s.opciones[0]) === o} onClick={() => setOpciones({ ...opciones, [s.id]: o })}
+                  className={`rounded-full border px-3 py-1.5 text-sm ${(opciones[s.id] ?? s.opciones[0]) === o ? 'border-oro bg-oro/20' : 'border-borde'}`}>{o}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+        {metodos.length > 0 && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {metodos.map((m) => (
+              <button type="button" key={m} aria-pressed={metodo === m} onClick={() => setMetodo(metodo === m ? null : m)}
+                className={`rounded-xl border px-2 py-2 text-sm ${metodo === m ? 'border-oro bg-oro/20' : 'border-borde text-tenue'}`}>{METODOS[m] ?? m}</button>
+            ))}
+          </div>
+        )}
+        {metodos.length > 0 && <input className="campo mt-3" placeholder="Observaciones (opcional)" aria-label="Observaciones" maxLength={300} value={notas} onChange={(e) => setNotas(e.target.value)} />}
+        <button className="btn btn-primario mt-4" disabled={nombre.trim().length < 2 || !sel.length}>{inicio ? 'Guardar cita' : 'Atender ahora'}</button>
         <button type="button" className="btn btn-linea mt-2" onClick={() => onCerrar(false)}>Cerrar</button>
       </form>
     </div>

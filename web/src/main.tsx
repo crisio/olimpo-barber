@@ -10,6 +10,9 @@ import Barbero from './pages/Barbero';
 import Dueno from './pages/Dueno';
 import Pantalla from './pages/Pantalla';
 import Privacidad from './pages/Privacidad';
+import Cuenta from './pages/Cuenta';
+import Equipo from './pages/Equipo';
+import Ayuda from './pages/Ayuda';
 import { iniciarRegistro } from './registro';
 import InstalarApp from './InstalarApp';
 
@@ -25,6 +28,9 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/dueno" element={<Dueno />} />
         <Route path="/pantalla" element={<Pantalla />} />
         <Route path="/privacidad" element={<Privacidad />} />
+        <Route path="/cuenta" element={<Cuenta />} />
+        <Route path="/equipo/:id" element={<Equipo />} />
+        <Route path="/ayuda" element={<Ayuda />} />
         <Route path="*" element={<Inicio />} />
       </Routes>
       <InstalarApp />
