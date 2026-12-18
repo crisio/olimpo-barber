@@ -140,9 +140,9 @@ export async function manejarWebhook(env: Env, datos: any) {
 }
 
 /** Cron: recordatorio ~1 h antes y borrado de teléfonos a los 90 días. */
-export async function tareasProgramadas(env: Env, ahora: string, limite: string, hace90: string) {
+export async function tareasProgramadas(env: Env, ahora: string, limite: string, hace90: string, mensaje?: string) {
   const citas = (await env.DB.prepare(
-    `SELECT c.id, c.nombre, c.telefono, c.inicio, b.nombre AS barbero, k.consentimiento
+    `SELECT c.id, c.codigo, c.nombre, c.telefono, c.inicio, b.nombre AS barbero, k.consentimiento
      FROM citas c JOIN barberos b ON b.id = c.barbero_id LEFT JOIN clientes k ON k.id = c.cliente_id
      WHERE c.estado = 'agendada' AND c.recordatorio_enviado = 0 AND c.telefono IS NOT NULL
        AND c.inicio > ? AND c.inicio <= ?`).bind(ahora, limite).all<any>()).results;
@@ -152,8 +152,11 @@ export async function tareasProgramadas(env: Env, ahora: string, limite: string,
     if (c.consentimiento === 0) continue;
     const nombre = c.nombre.split(' ')[0];
     const cuando = fechaTexto(c.inicio);
+    // El dueño puede cambiar el texto en Configuración → Avisos
+    const vars: Record<string, string> = { nombre, negocio: n.nombre, cuando, barbero: c.barbero, tolerancia: String(n.tolerancia), codigo: c.codigo };
     await enviarWA(env, c.telefono,
-      `${nombre}, tu cita en ${n.nombre} es ${cuando} con ${c.barbero}. Llega puntual: después de ${n.tolerancia} min se pierde la hora.`,
+      mensaje ? mensaje.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m)
+        : `${nombre}, tu cita en ${n.nombre} es ${cuando} con ${c.barbero}. Llega puntual: después de ${n.tolerancia} min se pierde la hora.`,
       { cita_id: c.id, tipo: 'recordatorio',
         plantilla: env.WA_PLANTILLA_RECORDATORIO ? { nombre: env.WA_PLANTILLA_RECORDATORIO, parametros: [nombre, cuando, c.barbero] } : undefined });
   }

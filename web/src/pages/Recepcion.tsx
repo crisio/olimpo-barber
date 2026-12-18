@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { L, api, diaTexto, duracion, minutosEntre, rangoTexto, token } from '../api';
+import { L, METODOS, api, diaTexto, metodosDe, duracion, hora12, minutosEntre, rangoTexto, serviciosTexto, token } from '../api';
 import { VerComprobante } from '../Agenda';
+import { Cobrar, Estado } from '../Personal';
 import Escaner from '../Escaner';
 import { Aviso, Cargando, Logo, Pagina, useDatos } from '../ui';
 import { CambiarPin, Entrar } from './Barbero';
@@ -48,7 +49,7 @@ function Tarjeta({ pub, codigo, nota, nombre }: { pub: any; codigo: string; nota
       {c ? (<>
         <div className="display mt-1 text-4xl leading-tight">{nombre || c.nombre_publico}</div>
         <div className="mt-1 text-lg first-letter:uppercase">{diaTexto(c.inicio.slice(0, 10), pub.ahora.slice(0, 10))} · {rangoTexto(c.inicio, c.fin)}</div>
-        <div className="text-tenue">Con {c.barbero} · {c.servicios.map((s: any) => s.nombre).join(' + ')}</div>
+        <div className="text-tenue">Con {c.barbero} · {serviciosTexto(c.servicios)}</div>
       </>) : <Cargando />}
       {nota && <p className="mt-3 border-t border-borde pt-3 text-sm text-tenue">{nota}</p>}
     </section>
@@ -66,6 +67,10 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
   const [hecho, setHecho] = useState('');
   const [captura, setCaptura] = useState(false);
   const [escanear, setEscanear] = useState(false);
+  const [cobrar, setCobrar] = useState<any>(null);
+  // API nueva: llegada, inicio y fin son pasos separados, y se registra el pago
+  const v6 = (yo.version ?? 0) >= 6;
+  const puedeCobrar = v6 && (yo.rol === 'dueno' || yo.permisos?.cobrar);
   // La sesión venció: vuelve a pedir el PIN
   useEffect(() => { if (error?.estado === 401) onSalir(); }, [error, onSalir]);
 
@@ -84,6 +89,8 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
     try {
       for (const [id, accion] of pasos) await api(`/citas/${id}/accion`, { accion });
       setHecho(listo); navigator.vibrate?.(80);
+      // Al completar, se ofrece registrar el pago en el mismo lugar
+      if (puedeCobrar && cita && pasos.some(([id, a]) => id === cita.id && a === 'termine') && (cita.pagado_l ?? 0) < cita.total_l) setCobrar({ ...cita, estado: 'terminada' });
     } catch (e: any) { setFallo(e.message); }
     finally { await Promise.all([recargar(), recargarPub()]); setOcupado(false); }
   }
@@ -113,7 +120,12 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
         <Aviso>No encontramos esta cita en la agenda de {dia === hoy ? 'hoy' : diaTexto(dia, hoy)}.</Aviso>
       ) : (<>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-2xl border border-borde bg-carta p-4">
+          {v6 && (<><dt className="text-tenue">Estado</dt><dd className="text-right"><Estado c={cita} /></dd></>)}
+          {cita.notas && (<><dt className="text-tenue">Notas</dt><dd className="cursiva text-right text-lg text-oro">“{cita.notas}”</dd></>)}
           <dt className="text-tenue">Total</dt><dd className="display text-right text-3xl text-oro">{L(cita.total_l)}</dd>
+          {cita.descuento_l > 0 && (<><dt className="text-tenue">Descuento</dt><dd className="text-right">−{L(cita.descuento_l)}{cita.promocion?.nombre ? ` · ${cita.promocion.nombre}` : ''}</dd></>)}
+          {cita.metodo_pago && (<><dt className="text-tenue">Pagará con</dt><dd className="text-right font-semibold">{METODOS[cita.metodo_pago] ?? cita.metodo_pago}</dd></>)}
+          {v6 && (<><dt className="text-tenue">Pagado</dt><dd className={`text-right font-semibold ${(cita.pagado_l ?? 0) >= cita.total_l ? 'text-verde' : ''}`}>{L(cita.pagado_l ?? 0)}{(cita.pagado_l ?? 0) >= cita.total_l ? ' ✓' : ''}</dd></>)}
           {cita.duracion_min ? (<><dt className="text-tenue">Duración</dt><dd className="text-right font-semibold">{duracion(cita.duracion_min)}</dd></>) : null}
           {cita.recargo_l > 0 && (<><dt className="text-tenue">Recargo</dt><dd className="text-right font-semibold">{L(cita.recargo_l)}</dd></>)}
           <dt className="text-tenue">Cliente</dt>
@@ -127,7 +139,24 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
         <div className="mt-4">
           {estado === 'agendada' && dia > hoy && <Aviso>Esta cita es para {diaTexto(dia, hoy)}. Se recibe ese día.</Aviso>}
           {estado === 'agendada' && dia < hoy && <Aviso>Esta cita era para el {diaTexto(dia, hoy)}.</Aviso>}
-          {estado === 'agendada' && dia === hoy && (<>
+          {v6 && estado === 'agendada' && dia === hoy && !cita.llego_en && (<>
+            <p className="mb-3 text-center text-lg">{llegada}</p>
+            <button className="btn btn-exito !min-h-24 !text-2xl" disabled={ocupado}
+              onClick={() => hacer([[cita.id, 'llego']], `Listo: llegada de ${primero(nombre)} confirmada.`)}>Confirmar llegada</button>
+          </>)}
+          {v6 && estado === 'agendada' && cita.llego_en && (<>
+            {!hecho && <Aviso tono="verde">Llegada confirmada a las {hora12(new Date(cita.llego_en).toLocaleTimeString('en-GB', { timeZone: 'America/Tegucigalpa', hour: '2-digit', minute: '2-digit' }))}.</Aviso>}
+            {enSilla ? (<>
+              <p className="mb-2 mt-3 text-center text-tenue">En la silla está <b className="text-crema">{enSilla.nombre}</b>.</p>
+              <button className="btn btn-exito !min-h-24 !text-2xl" disabled={ocupado}
+                onClick={() => hacer([[enSilla.id, 'termine'], [cita.id, 'iniciar']], `Listo: terminaste con ${primero(enSilla.nombre)} y empezaste con ${primero(nombre)}.`)}>
+                Terminé con {primero(enSilla.nombre)} · Iniciar con {primero(nombre)}</button>
+            </>) : (
+              <button className="btn btn-exito mt-3 !min-h-24 !text-2xl" disabled={ocupado}
+                onClick={() => hacer([[cita.id, 'iniciar']], `Listo: ${primero(nombre)} ya está en atención.`)}>Iniciar atención</button>
+            )}
+          </>)}
+          {!v6 && estado === 'agendada' && dia === hoy && (<>
             <p className="mb-3 text-center text-lg">{llegada}</p>
             {enSilla ? (<>
               <p className="mb-2 text-center text-tenue">En la silla está <b className="text-crema">{enSilla.nombre}</b>.</p>
@@ -141,18 +170,21 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
             )}
           </>)}
           {estado === 'en_atencion' && (<>
-            {!hecho && <Aviso tono="verde">{primero(nombre)} ya está en la silla.</Aviso>}
+            {!hecho && <Aviso tono="verde">{primero(nombre)} está en atención.</Aviso>}
             <button className="btn btn-secundario mt-3 !min-h-24 !text-2xl" disabled={ocupado}
-              onClick={() => hacer([[cita.id, 'termine']], `Listo: terminaste con ${primero(nombre)}.`)}>Terminé</button>
+              onClick={() => hacer([[cita.id, 'termine']], `Listo: cita de ${primero(nombre)} completada.`)}>{v6 ? 'Completada' : 'Terminé'}</button>
           </>)}
-          {estado === 'terminada' && !hecho && <Aviso tono="verde">{primero(nombre)} ya fue atendido.</Aviso>}
+          {estado === 'terminada' && !hecho && <Aviso tono="verde">Esta cita ya fue completada.</Aviso>}
+          {estado === 'terminada' && puedeCobrar && (cita.pagado_l ?? 0) < cita.total_l && (
+            <button className="btn btn-primario mt-3 !min-h-16" onClick={() => setCobrar(cita)}>Registrar pago · falta {L(cita.total_l - (cita.pagado_l ?? 0))}</button>
+          )}
           {estado === 'no_llego' && (
             cita.recuperada ? <Aviso>Esta cita se marcó como “no llegó” y ya se recuperó en otra hora.</Aviso>
             : dia !== hoy ? <Aviso>Esta cita se marcó como “no llegó”.</Aviso>
             : (<>
               <Aviso>Esta cita se marcó como “no llegó”.</Aviso>
               <button className="btn btn-exito mt-3 !min-h-20 !text-2xl" disabled={ocupado || !!enSilla}
-                onClick={() => hacer([[cita.id, 'deshacer'], [cita.id, 'llego']], `Listo: ${primero(nombre)} ya está en la silla.`)}>Sí llegó · Empezar</button>
+                onClick={() => hacer(v6 ? [[cita.id, 'deshacer'], [cita.id, 'llego'], [cita.id, 'iniciar']] : [[cita.id, 'deshacer'], [cita.id, 'llego']], `Listo: ${primero(nombre)} ya está en atención.`)}>Sí llegó · Empezar</button>
               {enSilla && <p className="mt-2 text-center text-sm text-tenue">Primero termina con {primero(enSilla.nombre)}.</p>}
             </>)
           )}
@@ -164,6 +196,8 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
         <Link to="/barbero" className="btn btn-linea">Ir a la agenda</Link>
       </div>
       {captura && cita && <VerComprobante cita={cita} onCerrar={() => setCaptura(false)} />}
+      {cobrar && <Cobrar cita={cobrar} metodos={metodosDe(ag?.barberia)} dueno={yo.rol === 'dueno'}
+        onCerrar={(ok) => { setCobrar(null); if (ok) { setHecho('Pago registrado.'); recargar(); } }} />}
       {escanear && <Escaner onCerrar={() => { setEscanear(false); setHecho(''); setFallo(''); }} />}
     </Pagina>
   );

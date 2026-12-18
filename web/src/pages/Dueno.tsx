@@ -8,9 +8,12 @@ import Configuracion from '../Configuracion';
 import CompartirQR, { urlPublica } from '../CompartirQR';
 import { CambiarPin } from './Barbero';
 import Notificaciones from '../Notificaciones';
+import { Caja, CuentasClientes, FichaCliente, GaleriaAdmin, Inventario, Promociones, Reportes, Resenas } from '../Negocio';
 import { Aviso, Carta, Cargando, Logo, Pagina, useDatos } from '../ui';
 
-const PESTANAS = ['Panel', 'Agenda', 'Configuración', 'Clientes', 'WhatsApp', 'Actividad', 'Cartel'] as const;
+const PESTANAS = ['Panel', 'Agenda', 'Caja', 'Clientes', 'Promociones', 'Galería', 'Reseñas', 'Inventario', 'Reportes', 'Configuración', 'WhatsApp', 'Actividad', 'Cartel'] as const;
+/** Secciones que necesitan la API nueva (v6). */
+const NUEVAS = new Set(['Caja', 'Promociones', 'Galería', 'Reseñas', 'Inventario', 'Reportes']);
 
 export default function Dueno() {
   const [dentro, setDentro] = useState(!!token.leer());
@@ -30,17 +33,23 @@ export default function Dueno() {
           <button className="text-sm text-tenue underline" onClick={async () => { await api('/auth/salir', {}).catch(() => {}); token.guardar(null); setDentro(false); }}>Salir</button>
         </div>
         <nav className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="Secciones">
-          {PESTANAS.map((p) => (
+          {PESTANAS.filter((p) => (yo.version ?? 0) >= 6 || !NUEVAS.has(p)).map((p) => (
             <button key={p} aria-current={tab === p ? 'page' : undefined} onClick={() => { if (tab === p) setVuelta((v) => v + 1); setTab(p); }}
               className={`pestana shrink-0 border px-4 py-2 ${tab === p ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{p}</button>
           ))}
         </nav>
       </div>
       <div className="mt-4">
-        {tab === 'Panel' && <Panel yo={yo} onPasskey={recargar} />}
-        {tab === 'Agenda' && <Agenda rol="dueno" />}
+        {tab === 'Panel' && <Panel yo={yo} onPasskey={recargar} onIr={setTab} />}
+        {tab === 'Agenda' && <Agenda rol="dueno" yo={yo} />}
         {tab === 'Configuración' && <Configuracion key={vuelta} yo={yo} />}
-        {tab === 'Clientes' && <Clientes />}
+        {tab === 'Caja' && <Caja />}
+        {tab === 'Clientes' && <Clientes v6={(yo.version ?? 0) >= 6} />}
+        {tab === 'Promociones' && <Promociones />}
+        {tab === 'Galería' && <GaleriaAdmin />}
+        {tab === 'Reseñas' && <Resenas />}
+        {tab === 'Inventario' && <Inventario />}
+        {tab === 'Reportes' && <Reportes />}
         {tab === 'WhatsApp' && <WhatsApp />}
         {tab === 'Actividad' && <Actividad />}
         {tab === 'Cartel' && <Cartel barberoId={yo.atiende ? yo.barbero_id : null} />}
@@ -108,9 +117,10 @@ const Dato = ({ titulo, valor, nota }: { titulo: string; valor: string | number;
   </div>
 );
 
-function Panel({ yo, onPasskey }: { yo: any; onPasskey: () => void }) {
+function Panel({ yo, onPasskey, onIr }: { yo: any; onPasskey: () => void; onIr: (t: (typeof PESTANAS)[number]) => void }) {
   const [rango, setRango] = useState('hoy');
   const { datos: m } = useDatos<any>(`/metricas?rango=${rango}`, 30000);
+  const { datos: al } = useDatos<any>((yo.version ?? 0) >= 6 ? '/alertas' : null, 60000);
   const [msj, setMsj] = useState<{ tono: 'verde' | 'rojo'; texto: string } | null>(null);
   async function activar() {
     try {
@@ -125,6 +135,13 @@ function Panel({ yo, onPasskey }: { yo: any; onPasskey: () => void }) {
     <div>
       <Notificaciones />
       {msj && <div className="mb-3"><Aviso tono={msj.tono}>{msj.texto}</Aviso></div>}
+      {al && (al.por_confirmar > 0 || al.stock_bajo > 0 || al.resenas_semana > 0) && (
+        <div className="mb-4 grid gap-2">
+          {al.por_confirmar > 0 && <button className="rounded-xl border border-oro/60 bg-oro/[.08] px-4 py-3 text-left" onClick={() => onIr('Agenda')}><b>{al.por_confirmar}</b> {al.por_confirmar === 1 ? 'cita pendiente' : 'citas pendientes'} de confirmar →</button>}
+          {al.stock_bajo > 0 && <button className="rounded-xl border border-rojo/60 bg-rojo/10 px-4 py-3 text-left" onClick={() => onIr('Inventario')}><b>{al.stock_bajo}</b> {al.stock_bajo === 1 ? 'producto' : 'productos'} con poco stock →</button>}
+          {al.resenas_semana > 0 && <button className="rounded-xl border border-borde bg-carta px-4 py-3 text-left" onClick={() => onIr('Reseñas')}><b>{al.resenas_semana}</b> {al.resenas_semana === 1 ? 'reseña nueva' : 'reseñas nuevas'} esta semana →</button>}
+        </div>
+      )}
       {yo.passkeys === 0 && !msj && (
         <Carta className="mb-4"><div className="font-semibold">Entra más rápido la próxima vez</div>
           <button className="btn btn-secundario mt-3 !min-h-12" onClick={activar}>Activar Face ID o huella en este dispositivo</button></Carta>
@@ -147,7 +164,7 @@ function Panel({ yo, onPasskey }: { yo: any; onPasskey: () => void }) {
         <Tabla cab={['Servicio', 'Cantidad', 'Ingresos']} filas={m.por_servicio.map((s: any) => [s.servicio, s.cantidad, L(s.ingresos_l)])} />
         <h2 className="titulo mt-6 text-3xl">Horas pico</h2>
         {!m.por_hora.length ? <p className="mt-2 text-tenue">Aún no hay citas terminadas en este periodo.</p> : (
-          <ul className="mt-2 grid gap-1.5">
+          <ul className="mt-2 grid grid-cols-1 gap-1.5">
             {m.por_hora.map((h: any) => (
               <li key={h.hora} className="flex items-center gap-3">
                 <span className="w-20 shrink-0 text-sm text-tenue">{hora12(`${h.hora}:00`)}</span>
@@ -175,8 +192,9 @@ function Tabla({ cab, filas }: { cab: string[]; filas: (string | number)[][] }) 
   );
 }
 
-function Clientes() {
+function Clientes({ v6 }: { v6: boolean }) {
   const { datos } = useDatos<any>('/clientes');
+  const [ficha, setFicha] = useState<number | null>(null);
   async function bajar() {
     if (DEMO) { alert('La descarga se activa cuando la app esté conectada a Cloudflare.'); return; }
     const r = await fetch(`${API}/api/clientes?formato=csv`, { headers: { authorization: `Bearer ${token.leer()}` } });
@@ -192,8 +210,24 @@ function Clientes() {
         <button className="btn btn-linea !min-h-11 !w-auto" onClick={bajar} disabled={!datos.clientes.length}>Descargar CSV</button>
       </div>
       <p className="mt-1 text-sm text-tenue">Solo aparecen quienes dejaron su WhatsApp. El teléfono se borra 90 días después de la última cita.</p>
-      <Tabla cab={['Cliente', 'WhatsApp', 'Avisos', 'Visitas', 'No llegó']}
-        filas={datos.clientes.map((c: any) => [c.nombre, c.telefono ? `+${c.telefono}` : 'borrado', c.consentimiento ? (c.wa_verificado ? 'Sí, verificado' : 'Sí') : 'No', c.visitas, c.no_llegadas])} />
+      {v6 ? (
+        <ul className="mt-2 grid grid-cols-1 gap-1.5">
+          {datos.clientes.map((c: any) => (
+            <li key={c.id}>
+              <button className="flex w-full items-center justify-between gap-3 rounded-xl bg-carta px-4 py-2.5 text-left text-sm" onClick={() => setFicha(c.id)}>
+                <span className="min-w-0"><span className="block truncate font-semibold">{c.nombre}</span>
+                  <span className="block truncate text-tenue">{c.telefono ? `+${c.telefono}` : 'teléfono borrado'} · {c.visitas} {c.visitas === 1 ? 'visita' : 'visitas'}{c.no_llegadas ? ` · faltó ${c.no_llegadas}` : ''}</span></span>
+                <span className="text-tenue">›</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Tabla cab={['Cliente', 'WhatsApp', 'Avisos', 'Visitas', 'No llegó']}
+          filas={datos.clientes.map((c: any) => [c.nombre, c.telefono ? `+${c.telefono}` : 'borrado', c.consentimiento ? (c.wa_verificado ? 'Sí, verificado' : 'Sí') : 'No', c.visitas, c.no_llegadas])} />
+      )}
+      {v6 && <div className="mt-8"><CuentasClientes /></div>}
+      {ficha && <FichaCliente id={ficha} onCerrar={() => setFicha(null)} />}
     </div>
   );
 }
@@ -229,7 +263,7 @@ function WhatsApp() {
       <div>
         <h2 className="titulo text-3xl">Bitácora</h2>
         {!datos.mensajes.length && <p className="mt-2 text-tenue">Aún no hay mensajes.</p>}
-        <ul className="mt-2 grid gap-2">
+        <ul className="mt-2 grid grid-cols-1 gap-2">
           {datos.mensajes.map((m: any) => (
             <li key={m.id} className={`max-w-[90%] rounded-2xl border border-borde p-3 ${m.direccion === 'saliente' ? 'ml-auto bg-oro/15' : 'bg-carta'}`}>
               <div className="text-xs text-tenue">{m.direccion === 'saliente' ? 'Para' : 'De'} +{m.telefono} · {ESTADO[m.estado] ?? m.estado}</div>
@@ -265,7 +299,7 @@ function Actividad() {
         <p className="mt-2 text-sm text-tenue">Se registra cada toque en botones y enlaces. Con sesión iniciada aparece el nombre; sin sesión, un identificador anónimo del navegador (una página web no puede leer la MAC del equipo).</p>
         <h2 className="titulo mt-6 text-3xl">Por usuario o dispositivo</h2>
         {!datos.por_quien.length ? <p className="mt-2 text-tenue">Aún no hay actividad en este periodo.</p> : (
-          <ul className="mt-2 grid gap-2">
+          <ul className="mt-2 grid grid-cols-1 gap-2">
             {datos.por_quien.map((f: any) => (
               <li key={f.quien}>
                 <button aria-pressed={quien === f.quien} onClick={() => setQuien(quien === f.quien ? '' : f.quien)}

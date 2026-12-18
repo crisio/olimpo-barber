@@ -1,4 +1,4 @@
-import { Hono, Context } from 'hono';
+import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import {
   generateRegistrationOptions, verifyRegistrationResponse,
@@ -6,19 +6,25 @@ import {
 } from '@simplewebauthn/server';
 import {
   Env, utc, ahoraLocal, sumarMin, sumarDias, minutosEntre, sha256, aleatorioHex, hashPin, pinValido,
-  codigoCorto, nombrePublico, normalizarTel, disponibilidad, agendaDelDia, duracionBase, ESTADOS_VIVOS, nombreNegocio,
+  codigoCorto, nombrePublico, normalizarTel, disponibilidad, agendaDelDia, duracionBase, duracionCita, ESTADOS_VIVOS, nombreNegocio,
 } from './lib';
+import {
+  Vars, C, VERSION_API, err, cuerpo, ip, escaparHtml, hhmm, limpiarNombre, texto, idsDe, demasiados, anotarIntento,
+  crearSesion, leerSesion, personal, dueno, auditar, puede,
+} from './comun';
+import { jsonDe, leerPermisos, esLocal, PERMISOS_BASE } from './comun';
+import { leerPromo, mejorPromo } from './promos';
+import { leerCuenta, rutasCuentas, avisarCliente, MENSAJES_BASE } from './cuentas';
+import { rutasNegocio, SQL_PAGADO } from './negocio';
 import { clavesVapid, enviarPush, guardarSuscripcion, notificarPersonal } from './push';
 import { enviarWA, ofrecerHora, procesarEntrante, firmaValida, manejarWebhook, tareasProgramadas, waConfigurado } from './whatsapp';
 
-type Sesion = { rol: 'dueno' | 'barbero'; usuario_id: number | null; barbero_id: number | null; cambiar?: number };
-type C = Context<{ Bindings: Env; Variables: { sesion: Sesion } }>;
-const app = new Hono<{ Bindings: Env; Variables: { sesion: Sesion } }>();
+const app = new Hono<Vars>();
 
 const origenes = (env: Env) => env.ORIGEN_WEB.split(',').map((s) => s.trim());
 app.use('*', (c, next) => cors({
   origin: (o) => (origenes(c.env).includes(o) ? o : null),
-  allowHeaders: ['content-type', 'authorization'],
+  allowHeaders: ['content-type', 'authorization', 'x-cuenta'],
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   maxAge: 86400,
 })(c, next));
@@ -28,66 +34,26 @@ app.onError((e, c) => {
   return c.json({ error: 'Algo salió mal. Intenta de nuevo.' }, 500);
 });
 
-/** Sube cuando la API gana funciones que la web necesita saber si están publicadas. */
-const VERSION_API = 5; // 2: configuración desde el teléfono · 3: cuentas para transferencias · 4: comprobantes · 5: duración de citas
-const escaparHtml = (t: string) => t.replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x]!);
-
-const err = (c: C, mensaje: string, estado: 400 | 401 | 403 | 404 | 409 | 429 = 400, extra: object = {}) =>
-  c.json({ error: mensaje, ...extra }, estado);
-const cuerpo = async (c: C) => (await c.req.json().catch(() => ({}))) as any;
-const ip = (c: C) => c.req.header('cf-connecting-ip') ?? 'local';
-
-// ---------- Límite de intentos ----------
-async function demasiados(c: C, clave: string, max: number, minutos = 15) {
-  const desde = new Date(Date.now() - minutos * 60e3).toISOString();
-  const r = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM intentos WHERE clave = ? AND cuando > ?').bind(clave, desde).first<any>();
-  return r.n >= max;
-}
-const anotarIntento = (c: C, clave: string) =>
-  c.env.DB.prepare('INSERT INTO intentos (clave, cuando) VALUES (?, ?)').bind(clave, utc()).run();
-
-// ---------- Sesiones ----------
-async function crearSesion(c: C, s: Sesion) {
-  const token = aleatorioHex(32);
-  const dias = s.rol === 'dueno' ? 30 : 14;
-  await c.env.DB.prepare('INSERT INTO sesiones (token_hash, rol, usuario_id, barbero_id, expira_en) VALUES (?,?,?,?,?)')
-    .bind(await sha256(token), s.rol, s.usuario_id, s.barbero_id, new Date(Date.now() + dias * 864e5).toISOString()).run();
-  return token;
-}
-async function leerSesion(c: C): Promise<Sesion | null> {
-  const t = c.req.header('authorization')?.replace(/^Bearer /, '');
-  if (!t) return null;
-  return await c.env.DB.prepare(
-    `SELECT s.rol, s.usuario_id, s.barbero_id, COALESCE(b.debe_cambiar_pin, 0) AS cambiar
-     FROM sesiones s LEFT JOIN barberos b ON b.id = s.barbero_id WHERE s.token_hash = ? AND s.expira_en > ?`)
-    .bind(await sha256(t), utc()).first<Sesion>();
-}
-const requiere = (...roles: Sesion['rol'][]) => async (c: C, next: () => Promise<void>) => {
-  const s = await leerSesion(c);
-  if (!s) return err(c, 'Inicia sesión de nuevo.', 401);
-  if (!roles.includes(s.rol)) return err(c, 'No tienes permiso para esto.', 403);
-  // Con PIN temporal no se puede hacer nada hasta cambiarlo
-  if (s.cambiar && !c.req.path.startsWith('/api/auth/')) return err(c, 'Primero cambia tu PIN temporal.', 403, { cambiar_pin: true });
-  c.set('sesion', s);
-  await next();
-};
-const personal = requiere('dueno', 'barbero');
-const dueno = requiere('dueno');
-
 // ---------- Datos públicos ----------
 const COLS_CITA_PUBLICA = `c.codigo, c.inicio, c.fin, c.duracion_min, c.estado, c.nombre_publico, c.servicios, c.total_l, c.recargo_l,
   (c.comprobante_key IS NOT NULL) AS con_comprobante, c.comprobante_en,
-  c.recuperada, c.barbero_id, b.nombre AS barbero, b.apodo AS barbero_apodo, (c.telefono IS NOT NULL) AS con_whatsapp`;
+  c.recuperada, c.barbero_id, b.nombre AS barbero, b.apodo AS barbero_apodo, (c.telefono IS NOT NULL) AS con_whatsapp,
+  c.notas, c.metodo_pago, c.confirmada_en, c.llego_en, c.atencion_en, c.descuento_l, c.promocion`;
 
 async function datosBarberia(env: Env) {
   const [b, barberos, servicios] = await Promise.all([
     env.DB.prepare('SELECT * FROM barberia WHERE id = 1').first<any>(),
-    env.DB.prepare('SELECT id, nombre, apodo, foto_key, orden, activo, (pin_hash IS NOT NULL) AS con_pin, es_admin, pin_digitos, atiende, debe_cambiar_pin, telefono, duracion_cita_min FROM barberos ORDER BY orden, id').all<any>(),
+    env.DB.prepare(`SELECT id, nombre, apodo, foto_key, orden, activo, (pin_hash IS NOT NULL) AS con_pin, es_admin, pin_digitos, atiende, debe_cambiar_pin, telefono,
+      duracion_cita_min, descripcion, especialidades, horario, comision_pct, permisos FROM barberos ORDER BY orden, id`).all<any>(),
     env.DB.prepare('SELECT * FROM servicios ORDER BY orden, id').all<any>(),
   ]);
   return {
-    barberia: { ...b, horario: JSON.parse(b.horario), almuerzo: b.almuerzo ? JSON.parse(b.almuerzo) : null, cuentas: leerCuentas(b.cuentas) },
-    barberos: barberos.results, servicios: servicios.results,
+    barberia: {
+      ...b, horario: JSON.parse(b.horario), almuerzo: b.almuerzo ? JSON.parse(b.almuerzo) : null, cuentas: leerCuentas(b.cuentas),
+      mensajes: jsonDe(b.mensajes, {}), metodos_pago: jsonDe(b.metodos_pago, [...METODOS_PAGO]),
+    },
+    barberos: barberos.results.map((x: any) => ({ ...x, horario: jsonDe(x.horario, null), permisos: leerPermisos(x.permisos) })),
+    servicios: servicios.results.map((x: any) => ({ ...x, opciones: jsonDe(x.opciones, null), barberos: jsonDe(x.barberos, null) })),
   };
 }
 
@@ -105,25 +71,40 @@ app.get('/api/barberia', async (c) => {
   for (let i = 0; i <= Math.min(d.barberia.dias_anticipacion, 7) && !proxima && d.barberia.agenda_abierta; i++) {
     proxima = (await disponibilidad(c.env, sumarDias(hoy, i))).find((h) => h.barberos.length)?.inicio ?? null;
   }
+  const [promos, fotos, resenas, notas, cerrados] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM promociones WHERE activa = 1 AND (desde IS NULL OR desde <= ?1) AND (hasta IS NULL OR hasta >= ?1) ORDER BY orden, id DESC')
+      .bind(hoy).all<any>().then((r) => r.results).catch(() => []),
+    c.env.DB.prepare('SELECT id, foto_key, descripcion, barbero_id FROM galeria ORDER BY orden, id DESC LIMIT 60').all<any>().then((r) => r.results).catch(() => []),
+    c.env.DB.prepare(`SELECT r.estrellas, r.comentario, r.nombre_publico, r.barbero_id, r.creado_en FROM resenas r WHERE r.visible = 1
+      ORDER BY r.id DESC LIMIT 12`).all<any>().then((r) => r.results).catch(() => []),
+    c.env.DB.prepare('SELECT barbero_id, ROUND(AVG(estrellas), 1) AS promedio, COUNT(*) AS cuantas FROM resenas WHERE visible = 1 GROUP BY barbero_id')
+      .all<any>().then((r) => r.results).catch(() => []),
+    c.env.DB.prepare('SELECT desde, hasta, motivo FROM dias_libres WHERE barbero_id IS NULL AND hasta >= ? ORDER BY desde LIMIT 20')
+      .bind(hoy).all<any>().then((r) => r.results).catch(() => []),
+  ]);
+  const nota = (id: number) => notas.find((n: any) => n.barbero_id === id);
+  const { mensajes, ...publica } = d.barberia;
   return c.json({
     ...d,
-    barberia: { ...d.barberia, cuentas: cuentasVisibles(d.barberia.cuentas) },
-    barberos: d.barberos.filter((x: any) => x.activo && x.atiende).map(({ es_admin, debe_cambiar_pin, telefono, ...x }: any) => x),
+    barberia: { ...publica, cuentas: cuentasVisibles(d.barberia.cuentas) },
+    barberos: d.barberos.filter((x: any) => x.activo && x.atiende)
+      .map(({ es_admin, debe_cambiar_pin, telefono, comision_pct, permisos, ...x }: any) => ({ ...x, promedio: nota(x.id)?.promedio ?? null, resenas: nota(x.id)?.cuantas ?? 0 })),
     // Quiénes pueden entrar con PIN (incluye administradores que no atienden)
     personal: d.barberos.filter((x: any) => x.activo && x.con_pin).map((x: any) => ({ id: x.id, nombre: x.nombre, apodo: x.apodo, pin_digitos: x.pin_digitos })),
-    servicios: d.servicios.filter((x: any) => x.activo),
+    // Los servicios pausados siguen en el catálogo con su aviso, salvo que el dueño decida ocultarlos
+    servicios: d.servicios.filter((x: any) => x.activo && (x.disponible !== 0 || x.mostrar_no_disponible !== 0)),
+    promociones: promos.map((p: any) => ({ ...p, servicios: jsonDe(p.servicios, []) })), galeria: fotos, resenas, cerrados,
     proxima_libre: proxima, ahora: ahoraLocal(), version: VERSION_API,
   });
 });
 
 // Nombre y logo del negocio: lo usa cada pantalla para pintar el encabezado
 app.get('/api/marca', async (c) => {
-  const b = await c.env.DB.prepare('SELECT nombre, marca_titulo, marca_subtitulo, logo_key, logo_con_texto FROM barberia WHERE id = 1').first<any>();
+  const b = await c.env.DB.prepare('SELECT * FROM barberia WHERE id = 1').first<any>()
+    .then((x: any) => ({ nombre: x.nombre, marca_titulo: x.marca_titulo, marca_subtitulo: x.marca_subtitulo, logo_key: x.logo_key, logo_con_texto: x.logo_con_texto, color: x.color ?? null }));
   return c.json({ ...b, version: VERSION_API }, 200, { 'cache-control': 'no-cache' });
 });
 
-/** Lista de ids en la URL ("1,2,3"). */
-const idsDe = (v?: string) => (v ?? '').split(',').map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 20);
 
 // Horarios de un día. Con ?servicios=1,2 la duración sale de esos servicios; con ?duracion=60&excepto=CODIGO, los de una cita que se mueve.
 app.get('/api/disponibilidad', async (c) => {
@@ -132,7 +113,10 @@ app.get('/api/disponibilidad', async (c) => {
     servicios: idsDe(c.req.query('servicios')), duracion: Number(c.req.query('duracion')) || undefined,
     excepto: (c.req.query('excepto') ?? '').toUpperCase().slice(0, 8) || undefined,
   });
-  return c.json({ fecha, horas: r.horas, duraciones: r.duraciones });
+  // Si la barbería cierra ese día (feriado, vacaciones del local), se dice por qué
+  const cerrado = r.horas.length ? null : await c.env.DB.prepare(
+    'SELECT motivo FROM dias_libres WHERE barbero_id IS NULL AND desde <= ? AND hasta >= ? LIMIT 1').bind(fecha, fecha).first<{ motivo: string | null }>();
+  return c.json({ fecha, horas: r.horas, duraciones: r.duraciones, cerrado: cerrado ? cerrado.motivo || 'Cerrado' : null });
 });
 
 app.get('/api/pantalla', async (c) => {
@@ -177,18 +161,35 @@ const SIN_CHOQUE = (B: string, I: string, F: string, excepto = 'NULL') => `
     AND ((o.fin IS NULL AND o.inicio = ${I}) OR (o.inicio < ${F} AND o.fin > ${I})))
   AND NOT EXISTS (SELECT 1 FROM bloqueos k WHERE k.barbero_id = ${B} AND ((k.fin IS NULL AND k.inicio = ${I}) OR (k.inicio < ${F} AND k.fin > ${I})))`;
 
+export const METODOS_PAGO = ['efectivo', 'tarjeta', 'transferencia'] as const;
+
 /** Crea la cita validando hora libre. Devuelve {codigo} o {error}. */
 async function crearCita(env: Env, d: {
   nombre: string; telefono: string | null; consentimiento: boolean; barbero_id: number | null; servicio_ids: number[];
   inicio: string; dispositivo: string | null; origen: 'web' | 'manual'; recargo_l?: number; recuperada_de?: number;
+  opciones?: Record<string, unknown>; notas?: string | null; metodo_pago?: string | null; cuenta_id?: number | null;
 }): Promise<{ codigo: string } | { error: string }> {
   const ids = [...new Set(d.servicio_ids.map(Number))].filter(Boolean);
   if (!ids.length) return { error: 'Elige al menos un servicio.' };
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(d.inicio)) return { error: 'Esa hora no está disponible.' };
-  const servicios = (await env.DB.prepare(
-    `SELECT id, nombre, precio_l FROM servicios WHERE activo = 1 AND id IN (${ids.map(() => '?').join(',')}) ORDER BY orden`)
+  const filas = (await env.DB.prepare(
+    `SELECT id, nombre, precio_l, disponible, aviso, opciones FROM servicios WHERE activo = 1 AND id IN (${ids.map(() => '?').join(',')}) ORDER BY orden`)
     .bind(...ids).all<any>()).results;
-  if (servicios.length !== ids.length) return { error: 'Servicio no válido.' };
+  if (filas.length !== ids.length) return { error: 'Servicio no válido.' };
+  // Un servicio pausado no se puede reservar por la web (el personal sí puede anotarlo)
+  const pausado = filas.find((x) => !x.disponible);
+  if (pausado && d.origen === 'web') return { error: `${pausado.nombre}: ${pausado.aviso || 'este servicio no está disponible por el momento.'}` };
+  const servicios: { id: number; nombre: string; precio_l: number; opcion?: string }[] = [];
+  for (const x of filas) {
+    const lista = jsonDe<string[]>(x.opciones, []);
+    const linea: { id: number; nombre: string; precio_l: number; opcion?: string } = { id: x.id, nombre: x.nombre, precio_l: x.precio_l };
+    if (Array.isArray(lista) && lista.length) {
+      const elegida = String(d.opciones?.[x.id] ?? '');
+      if (!lista.includes(elegida) && d.origen === 'web') return { error: `Elige el tipo de ${x.nombre.toLowerCase()}.` };
+      linea.opcion = lista.includes(elegida) ? elegida : lista[0];
+    }
+    servicios.push(linea);
+  }
   // La duración depende del barbero y, si el negocio lo decide así, de los servicios elegidos
   const dia = await agendaDelDia(env, d.inicio.slice(0, 10), { sinAnticipacion: d.origen === 'manual', servicios: ids });
   const hora = dia.horas.find((h) => h.inicio === d.inicio);
@@ -209,19 +210,29 @@ async function crearCita(env: Env, d: {
   const duracion = dia.duraciones[barbero];
   const fin = sumarMin(d.inicio, duracion);
   const recargo = d.recargo_l ?? 0;
-  const total = servicios.reduce((s, x) => s + x.precio_l, 0) + recargo;
+  const subtotal = servicios.reduce((s, x) => s + x.precio_l, 0);
   const cliente = await upsertCliente(env, d.telefono, d.nombre, d.consentimiento, d.inicio);
+  // Promoción: la que más le conviene ese día (las de clientes frecuentes miran sus visitas)
+  const visitas = cliente ? ((await env.DB.prepare('SELECT visitas FROM clientes WHERE id = ?').bind(cliente).first<any>())?.visitas ?? 0) : 0;
+  const promos = (await env.DB.prepare('SELECT * FROM promociones WHERE activa = 1').all<any>()).results.map(leerPromo);
+  const promo = mejorPromo(promos, servicios, d.inicio.slice(0, 10), visitas);
+  const descuento = promo?.descuento_l ?? 0;
+  const total = subtotal - descuento + recargo;
+  const metodo = METODOS_PAGO.includes(d.metodo_pago as any) ? d.metodo_pago : null;
   for (let intento = 0; intento < 4; intento++) {
     const codigo = codigoCorto();
     try {
       // Se inserta solo si nadie tomó ese espacio mientras tanto (una sola sentencia: no hay carreras)
       const r = await env.DB.prepare(
         `INSERT INTO citas (codigo, barbero_id, inicio, fin, duracion_min, nombre, nombre_publico, telefono, cliente_id, dispositivo,
-           servicios, total_l, recargo_l, origen, recuperada_de, creado_en)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
+           servicios, total_l, recargo_l, origen, recuperada_de, creado_en, notas, metodo_pago, cuenta_id, descuento_l, promocion, confirmada_en)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
          WHERE ${SIN_CHOQUE('?2', '?3', '?4')}`)
         .bind(codigo, barbero, d.inicio, fin, duracion, d.nombre, nombrePublico(d.nombre), d.telefono, cliente, d.dispositivo,
-          JSON.stringify(servicios), total, recargo, d.origen, d.recuperada_de ?? null, utc()).run();
+          JSON.stringify(servicios), total, recargo, d.origen, d.recuperada_de ?? null, utc(),
+          d.notas || null, metodo, d.cuenta_id ?? null, descuento, promo ? JSON.stringify({ id: promo.promo.id, nombre: promo.promo.nombre }) : null,
+          // Lo que anota el personal ya está confirmado; lo de la web depende de "confirmar solo"
+          d.origen === 'manual' ? utc() : null).run();
       if (!r.meta.changes) return { error: 'Esa hora se acaba de ocupar. Elige otra.' };
       return { codigo };
     } catch (e: any) {
@@ -232,9 +243,6 @@ async function crearCita(env: Env, d: {
   }
   return { error: 'No se pudo crear la cita.' };
 }
-
-const hhmm = (v: unknown) => typeof v === 'string' && /^\d{2}:\d{2}$/.test(v);
-const limpiarNombre = (n: unknown) => String(n ?? '').replace(/[<>\n\r]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
 
 app.post('/api/citas', async (c) => {
   const d = await cuerpo(c);
@@ -253,13 +261,17 @@ app.post('/api/citas', async (c) => {
       .bind(dispositivo, sumarMin(ahoraLocal(), -30)).first<any>();
     if (viva) return err(c, 'Ya tienes una cita activa.', 409, { codigo: viva.codigo });
   }
+  const cuenta = await leerCuenta(c);
   const r = await crearCita(c.env, {
     nombre, telefono, consentimiento: !!telefono, barbero_id: Number(d.barbero_id) || null,
     servicio_ids: Array.isArray(d.servicios) ? d.servicios : [], inicio: String(d.inicio ?? ''), dispositivo, origen: 'web',
+    opciones: d.opciones && typeof d.opciones === 'object' ? d.opciones : {}, notas: texto(d.notas, 300) || null,
+    metodo_pago: d.metodo_pago ? String(d.metodo_pago) : null, cuenta_id: cuenta?.id ?? null,
   });
   if ('error' in r) return err(c, r.error, 409);
   await anotarIntento(c, `cita:${ip(c)}`);
   c.executionCtx.waitUntil(notificarPersonal(c.env, r.codigo, 'nueva').catch((e) => console.error('aviso', e)));
+  c.executionCtx.waitUntil(avisarCliente(c.env, r.codigo, 'reservada').catch((e) => console.error('aviso cliente', e)));
   return c.json(r);
 });
 
@@ -270,14 +282,33 @@ const citaPublica = (env: Env, codigo: string) => env.DB.prepare(
 app.get('/api/citas/:codigo', async (c) => {
   const cita = await citaPublica(c.env, c.req.param('codigo'));
   if (!cita) return err(c, 'No encontramos esa cita.', 404);
-  const b = await c.env.DB.prepare('SELECT nombre, direccion, mapa_url, whatsapp_numero, tolerancia_min, recargo_l, dias_anticipacion, horario, cuentas FROM barberia WHERE id = 1').first<any>();
-  b.horario = JSON.parse(b.horario);
-  b.cuentas = cuentasVisibles(leerCuentas(b.cuentas));
+  const todo = await c.env.DB.prepare('SELECT * FROM barberia WHERE id = 1').first<any>();
+  const b: any = {};
+  for (const k of ['nombre', 'direccion', 'mapa_url', 'whatsapp_numero', 'tolerancia_min', 'recargo_l', 'dias_anticipacion', 'politica_cancelacion', 'cancelar_antes_min', 'telefono']) b[k] = todo[k];
+  b.horario = JSON.parse(todo.horario);
+  b.cuentas = cuentasVisibles(leerCuentas(todo.cuentas));
+  const resena = await c.env.DB.prepare('SELECT estrellas, comentario FROM resenas WHERE cita_id = ?').bind(cita._id).first<any>().catch(() => null);
+  const pagado = await c.env.DB.prepare(`SELECT ${SQL_PAGADO} AS n FROM citas c WHERE c.id = ?`).bind(cita._id).first<any>().catch(() => ({ n: 0 }));
   const { _id, ...resto } = cita;
-  return c.json({ cita: { ...resto, servicios: JSON.parse(cita.servicios) }, barberia: b, ahora: ahoraLocal(), version: VERSION_API });
+  return c.json({
+    cita: { ...resto, servicios: JSON.parse(cita.servicios), promocion: jsonDe(cita.promocion, null), resena: resena ?? null, pagado_l: pagado?.n ?? 0 },
+    barberia: b, ahora: ahoraLocal(), version: VERSION_API,
+  });
 });
 
+/** Política de cancelación: el cliente cancela o cambia hasta X minutos antes. Devuelve el texto del error o null. */
+async function fueraDePolitica(env: Env, inicio: string) {
+  const b = await env.DB.prepare('SELECT cancelar_antes_min, whatsapp_numero FROM barberia WHERE id = 1').first<any>();
+  const antes = Number(b?.cancelar_antes_min) || 0;
+  if (!antes || minutosEntre(ahoraLocal(), inicio) >= antes) return null;
+  const t = antes >= 120 && antes % 60 === 0 ? `${antes / 60} horas` : `${antes} minutos`;
+  return `Las citas se cancelan o cambian con al menos ${t} de anticipación. Escríbele a la barbería${b.whatsapp_numero ? ' por WhatsApp' : ''} para ayudarte.`;
+}
+
 app.post('/api/citas/:codigo/cancelar', async (c) => {
+  const actual = await c.env.DB.prepare('SELECT inicio FROM citas WHERE codigo = ? AND estado = ?').bind(c.req.param('codigo').toUpperCase(), 'agendada').first<any>();
+  const politica = actual && await fueraDePolitica(c.env, actual.inicio);
+  if (politica) return err(c, politica, 409);
   const r = await c.env.DB.prepare(`UPDATE citas SET estado = 'cancelada' WHERE codigo = ? AND estado = 'agendada'`)
     .bind(c.req.param('codigo').toUpperCase()).run();
   if (!r.meta.changes) return err(c, 'Esta cita ya no se puede cancelar.', 409);
@@ -293,7 +324,10 @@ app.post('/api/citas/:codigo/mover', async (c) => {
   const inicio = String(d.inicio ?? '');
   const cita = await c.env.DB.prepare('SELECT * FROM citas WHERE codigo = ?').bind(c.req.param('codigo').toUpperCase()).first<any>();
   const ahora = ahoraLocal();
-  if (!cita || cita.estado !== 'agendada' || cita.inicio <= ahora) return err(c, 'Esta cita ya no se puede cambiar.', 409);
+  if (!cita || cita.estado !== 'agendada' || cita.inicio <= ahora || cita.llego_en) return err(c, 'Esta cita ya no se puede cambiar.', 409);
+  // Adelantar a una hora libre siempre se puede; cambiarla a otra hora sigue la política de cancelación
+  const politica = inicio > cita.inicio && await fueraDePolitica(c.env, cita.inicio);
+  if (politica) return err(c, politica, 409);
   // La cita conserva la duración con la que se agendó; solo cambia la hora
   const duracion = cita.duracion_min || (await c.env.DB.prepare('SELECT duracion_cita_min FROM barberia WHERE id = 1').first<any>()).duracion_cita_min;
   // Su propia hora actual no cuenta como ocupada (por ejemplo, al adelantarla media hora)
@@ -433,8 +467,10 @@ app.get('/api/auth/yo', personal, async (c) => {
   // passkeys = -1: sesión por PIN, sin correo, donde Face ID no aplica
   const passkeys = s.usuario_id
     ? (await c.env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE usuario_id = ?').bind(s.usuario_id).first<any>()).n : -1;
-  const propio = s.barbero_id ? await c.env.DB.prepare('SELECT atiende, es_admin FROM barberos WHERE id = ?').bind(s.barbero_id).first<any>() : null;
-  return c.json({ rol: s.rol, usuario_id: s.usuario_id, barbero_id: s.barbero_id, passkeys, cambiar_pin: !!s.cambiar, atiende: !!propio?.atiende });
+  const propio = s.barbero_id ? await c.env.DB.prepare('SELECT atiende, es_admin, nombre, permisos FROM barberos WHERE id = ?').bind(s.barbero_id).first<any>() : null;
+  const permisos = s.rol === 'dueno' ? { crear_citas: true, cobrar: true, ver_ganancias: true, ver_clientes: true } : leerPermisos(propio?.permisos);
+  return c.json({ rol: s.rol, usuario_id: s.usuario_id, barbero_id: s.barbero_id, passkeys, cambiar_pin: !!s.cambiar, atiende: !!propio?.atiende,
+    nombre: propio?.nombre ?? null, permisos, version: VERSION_API });
 });
 
 // El propio barbero o administrador cambia su PIN (obligatorio si entró con uno temporal)
@@ -556,7 +592,8 @@ app.get('/api/agenda', personal, async (c) => {
     c.env.DB.prepare(
       `SELECT c.id, c.codigo, c.barbero_id, c.inicio, c.fin, c.duracion_min, c.estado, c.nombre, c.nombre_publico, c.telefono, c.servicios,
               c.total_l, c.recargo_l, c.origen, c.llego_en, c.terminado_en, k.no_llegadas, k.visitas,
-              (c.comprobante_key IS NOT NULL) AS con_comprobante, c.comprobante_en
+              (c.comprobante_key IS NOT NULL) AS con_comprobante, c.comprobante_en, c.notas, c.metodo_pago, c.confirmada_en,
+              c.atencion_en, c.descuento_l, c.promocion, c.cuenta_id, c.cliente_id, ${SQL_PAGADO} AS pagado_l
        FROM citas c LEFT JOIN clientes k ON k.id = c.cliente_id
        WHERE c.inicio LIKE ?1 AND (?2 IS NULL OR c.barbero_id = ?2) AND c.estado != 'cancelada' ORDER BY c.inicio, c.id`)
       .bind(fecha + '%', barbero).all<any>(),
@@ -571,6 +608,11 @@ app.get('/api/agenda', personal, async (c) => {
   });
 });
 
+// Estados de la cita: pendiente → confirmada → cliente llegó → en atención → completada (o cancelada / no asistió)
+const ACCIONES: Record<string, string> = {
+  confirmar: 'Confirmó la cita', llego: 'Confirmó la llegada', iniciar: 'Inició la atención', termine: 'Completó la cita',
+  no_llego: 'Marcó que no asistió', cancelar: 'Canceló la cita', deshacer: 'Deshizo el último paso',
+};
 app.post('/api/citas/:id/accion', personal, async (c) => {
   const s = c.get('sesion');
   const { accion } = await cuerpo(c);
@@ -580,30 +622,80 @@ app.post('/api/citas/:id/accion', personal, async (c) => {
   const ahora = ahoraLocal();
   const b = await c.env.DB.prepare('SELECT tolerancia_min FROM barberia WHERE id = 1').first<any>();
   const db = c.env.DB;
-  if (accion === 'llego' && cita.estado === 'agendada') {
-    await db.prepare(`UPDATE citas SET estado = 'en_atencion', llego_en = ? WHERE id = ?`).bind(ahora, cita.id).run();
+  const cambio = async (sql: string, ...v: unknown[]) => (await db.prepare(sql).bind(...v).run()).meta.changes > 0;
+  if (accion === 'confirmar' && cita.estado === 'agendada') {
+    if (cita.confirmada_en) return err(c, 'Esta cita ya estaba confirmada.', 409);
+    await cambio('UPDATE citas SET confirmada_en = ? WHERE id = ? AND confirmada_en IS NULL', utc(), cita.id);
+    c.executionCtx.waitUntil(avisarCliente(c.env, cita.codigo, 'confirmada', { whatsapp: true }).catch((e) => console.error('aviso cliente', e)));
+  } else if (accion === 'llego' && cita.estado === 'agendada') {
+    // Cada llegada se registra una sola vez (el mismo QR no la marca dos veces)
+    if (!(await cambio(`UPDATE citas SET llego_en = ?, confirmada_en = COALESCE(confirmada_en, ?) WHERE id = ? AND estado = 'agendada' AND llego_en IS NULL`, ahora, utc(), cita.id)))
+      return err(c, 'La llegada de este cliente ya estaba registrada.', 409);
+  } else if (accion === 'iniciar' && cita.estado === 'agendada') {
+    await cambio(`UPDATE citas SET estado = 'en_atencion', llego_en = COALESCE(llego_en, ?1), atencion_en = ?1, confirmada_en = COALESCE(confirmada_en, ?2)
+      WHERE id = ?3 AND estado = 'agendada'`, ahora, utc(), cita.id);
   } else if (accion === 'termine' && cita.estado === 'en_atencion') {
-    await db.prepare(`UPDATE citas SET estado = 'terminada', terminado_en = ? WHERE id = ?`).bind(ahora, cita.id).run();
-    if (cita.cliente_id) await db.prepare('UPDATE clientes SET visitas = visitas + 1, ultima_cita = ? WHERE id = ?').bind(cita.inicio, cita.cliente_id).run();
+    if (await cambio(`UPDATE citas SET estado = 'terminada', terminado_en = ? WHERE id = ? AND estado = 'en_atencion'`, ahora, cita.id) && cita.cliente_id)
+      await db.prepare('UPDATE clientes SET visitas = visitas + 1, ultima_cita = ? WHERE id = ?').bind(cita.inicio, cita.cliente_id).run();
   } else if (accion === 'no_llego' && cita.estado === 'agendada') {
+    if (cita.llego_en) return err(c, 'Este cliente ya llegó.', 409);
     const faltan = minutosEntre(ahora, sumarMin(cita.inicio, b.tolerancia_min));
     if (faltan > 0) return err(c, `Aún está en tolerancia. Faltan ${faltan} min.`, 409);
     await db.prepare(`UPDATE citas SET estado = 'no_llego' WHERE id = ?`).bind(cita.id).run();
     if (cita.cliente_id) await db.prepare('UPDATE clientes SET no_llegadas = no_llegadas + 1 WHERE id = ?').bind(cita.cliente_id).run();
   } else if (accion === 'cancelar' && cita.estado === 'agendada') {
-    await db.prepare(`UPDATE citas SET estado = 'cancelada' WHERE id = ?`).bind(cita.id).run();
+    await db.prepare(`UPDATE citas SET estado = 'cancelada', cambios_en = ? WHERE id = ?`).bind(utc(), cita.id).run();
     c.executionCtx.waitUntil(ofrecerHora(c.env, cita.inicio, ahora).catch((e) => console.error('ofrecer', e)));
-  } else if (accion === 'deshacer' && ['en_atencion', 'no_llego'].includes(cita.estado) && !cita.recuperada) {
+    c.executionCtx.waitUntil(avisarCliente(c.env, cita.codigo, 'cancelada', { whatsapp: true }).catch((e) => console.error('aviso cliente', e)));
+  } else if (accion === 'deshacer' && cita.estado === 'en_atencion') {
+    // Vuelve a "cliente llegó"
+    await db.prepare(`UPDATE citas SET estado = 'agendada', atencion_en = NULL, llego_en = COALESCE(llego_en, ?) WHERE id = ?`).bind(ahora, cita.id).run();
+  } else if (accion === 'deshacer' && cita.estado === 'agendada' && cita.llego_en) {
+    await db.prepare('UPDATE citas SET llego_en = NULL WHERE id = ?').bind(cita.id).run();
+  } else if (accion === 'deshacer' && cita.estado === 'no_llego' && !cita.recuperada) {
     // Una cita que no llegó solo vuelve si su espacio sigue libre
-    const r = await db.prepare(`UPDATE citas SET estado = 'agendada', llego_en = NULL WHERE id = ?1
-        AND (?2 = 'en_atencion' OR ${SIN_CHOQUE('?3', '?4', '?5', '?1')})`)
-      .bind(cita.id, cita.estado, cita.barbero_id, cita.inicio, cita.fin || sumarMin(cita.inicio, cita.duracion_min || 60)).run()
+    const r = await db.prepare(`UPDATE citas SET estado = 'agendada', llego_en = NULL WHERE id = ?1 AND ${SIN_CHOQUE('?2', '?3', '?4', '?1')}`)
+      .bind(cita.id, cita.barbero_id, cita.inicio, cita.fin || sumarMin(cita.inicio, cita.duracion_min || 60)).run()
       .catch(() => ({ meta: { changes: 0 } }));
     if (!r.meta.changes) return err(c, 'Esa hora ya la ocupó otra cita.', 409);
-    if (cita.estado === 'no_llego' && cita.cliente_id) await db.prepare('UPDATE clientes SET no_llegadas = MAX(0, no_llegadas - 1) WHERE id = ?').bind(cita.cliente_id).run();
+    if (cita.cliente_id) await db.prepare('UPDATE clientes SET no_llegadas = MAX(0, no_llegadas - 1) WHERE id = ?').bind(cita.cliente_id).run();
   } else {
     return err(c, 'Esa acción no aplica a esta cita.', 409);
   }
+  await auditar(c, ACCIONES[accion] ?? accion, `${cita.nombre} · ${cita.codigo}`);
+  return c.json({ ok: true });
+});
+
+// Cambiar una cita desde el panel: reprogramar, cambiar de barbero u observaciones. Conserva su duración.
+app.put('/api/citas/:id', personal, async (c) => {
+  const s = c.get('sesion');
+  const d = await cuerpo(c);
+  const cita = await c.env.DB.prepare('SELECT * FROM citas WHERE id = ?').bind(Number(c.req.param('id'))).first<any>();
+  if (!cita) return err(c, 'No existe la cita.', 404);
+  if (s.rol === 'barbero' && (cita.barbero_id !== s.barbero_id || !(await puede(c, 'crear_citas')))) return err(c, 'No puedes cambiar esta cita.', 403);
+  const inicio = d.inicio !== undefined ? String(d.inicio) : cita.inicio;
+  const barbero = d.barbero_id !== undefined ? Number(d.barbero_id) : cita.barbero_id;
+  if (s.rol === 'barbero' && barbero !== s.barbero_id) return err(c, 'Solo el dueño puede pasar una cita a otro barbero.', 403);
+  const mueve = inicio !== cita.inicio || barbero !== cita.barbero_id;
+  if (mueve) {
+    if (cita.estado !== 'agendada' || cita.llego_en) return err(c, 'Solo se puede reprogramar una cita que aún no empieza.', 409);
+    if (!esLocal(inicio)) return err(c, 'Elige la fecha y la hora.');
+    if (inicio < sumarMin(ahoraLocal(), -5)) return err(c, 'Esa hora ya pasó.');
+    const otro = await c.env.DB.prepare('SELECT id, nombre FROM barberos WHERE id = ? AND activo = 1 AND atiende = 1').bind(barbero).first<any>();
+    if (!otro) return err(c, 'Ese barbero no está disponible.');
+    const fin = sumarMin(inicio, cita.duracion_min || 60);
+    const r = await c.env.DB.prepare(
+      `UPDATE citas SET inicio = ?1, fin = ?2, barbero_id = ?3, recordatorio_enviado = 0, cambios_en = ?4 WHERE id = ?5 AND ${SIN_CHOQUE('?3', '?1', '?2', '?5')}`)
+      .bind(inicio, fin, barbero, utc(), cita.id).run().catch(() => ({ meta: { changes: 0 } }));
+    if (!r.meta.changes) return err(c, `${otro.nombre} ya tiene una cita o pausa a esa hora.`, 409);
+    c.executionCtx.waitUntil(avisarCliente(c.env, cita.codigo, 'cambio', { whatsapp: true }).catch((e) => console.error('aviso cliente', e)));
+    c.executionCtx.waitUntil(notificarPersonal(c.env, cita.codigo, 'movida').catch((e) => console.error('aviso', e)));
+    if (inicio.slice(0, 10) === ahoraLocal().slice(0, 10) || cita.inicio > ahoraLocal())
+      c.executionCtx.waitUntil(ofrecerHora(c.env, cita.inicio, ahoraLocal()).catch((e) => console.error('ofrecer', e)));
+  }
+  if (d.notas !== undefined) await c.env.DB.prepare('UPDATE citas SET notas = ? WHERE id = ?').bind(texto(d.notas, 300) || null, cita.id).run();
+  await auditar(c, mueve ? 'Reprogramó una cita' : 'Cambió las observaciones de una cita',
+    `${cita.nombre} · ${cita.codigo}${mueve ? ` · ${cita.inicio.replace('T', ' ')} → ${inicio.replace('T', ' ')}` : ''}`);
   return c.json({ ok: true });
 });
 
@@ -620,18 +712,63 @@ app.get('/api/citas/:id/comprobante', personal, async (c) => {
 
 app.post('/api/agenda/manual', personal, async (c) => {
   const s = c.get('sesion');
+  if (!(await puede(c, 'crear_citas'))) return err(c, 'Tu usuario no puede agregar citas. Pídeselo al dueño.', 403);
   const d = await cuerpo(c);
   const nombre = limpiarNombre(d.nombre);
   if (nombre.length < 2) return err(c, 'Escribe el nombre del cliente.');
   const telefono = d.telefono ? normalizarTel(d.telefono) : null;
   if (d.telefono && !telefono) return err(c, 'Revisa el número (8 dígitos).');
+  const notas = texto(d.notas, 300) || null;
+  const barbero_id = s.rol === 'barbero' ? s.barbero_id : Number(d.barbero_id) || null;
+  if (d.sin_cita) {
+    // Cliente que llegó sin reservar: entra a la silla ahora mismo si el barbero está libre
+    const r = await atenderSinCita(c, { nombre, telefono, notas, barbero_id, servicio_ids: Array.isArray(d.servicios) ? d.servicios : [], opciones: d.opciones ?? {} });
+    if ('error' in r) return err(c, r.error, 409);
+    await auditar(c, 'Atendió a un cliente sin cita', `${nombre} · ${r.codigo}`);
+    return c.json(r);
+  }
   const r = await crearCita(c.env, {
-    nombre, telefono, consentimiento: false, barbero_id: s.rol === 'barbero' ? s.barbero_id : Number(d.barbero_id) || null,
+    nombre, telefono, consentimiento: false, barbero_id,
     servicio_ids: Array.isArray(d.servicios) ? d.servicios : [], inicio: String(d.inicio ?? ''), dispositivo: null, origen: 'manual',
+    notas, opciones: d.opciones ?? {}, metodo_pago: d.metodo_pago ? String(d.metodo_pago) : null,
   });
   if ('error' in r) return err(c, r.error, 409);
+  await auditar(c, 'Agregó una cita a mano', `${nombre} · ${r.codigo} · ${String(d.inicio).replace('T', ' ')}`);
   return c.json(r);
 });
+
+async function atenderSinCita(c: C, d: { nombre: string; telefono: string | null; notas: string | null; barbero_id: number | null; servicio_ids: number[]; opciones: Record<string, unknown> }): Promise<{ codigo: string } | { error: string }> {
+  if (!d.barbero_id) return { error: 'Elige quién lo atiende.' };
+  const ids = [...new Set(d.servicio_ids.map(Number))].filter(Boolean).slice(0, 20);
+  if (!ids.length) return { error: 'Elige al menos un servicio.' };
+  const [b, x, filas] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM barberia WHERE id = 1').first<any>(),
+    c.env.DB.prepare('SELECT id, duracion_cita_min FROM barberos WHERE id = ? AND activo = 1').bind(d.barbero_id).first<any>(),
+    c.env.DB.prepare(`SELECT id, nombre, precio_l, duracion_min, opciones FROM servicios WHERE activo = 1 AND id IN (${ids.map(() => '?').join(',')}) ORDER BY orden`).bind(...ids).all<any>().then((r) => r.results),
+  ]);
+  if (!x) return { error: 'Ese barbero no está disponible.' };
+  if (filas.length !== ids.length) return { error: 'Servicio no válido.' };
+  const servicios = filas.map((f: any) => {
+    const l = jsonDe<string[]>(f.opciones, []);
+    const op = String(d.opciones?.[f.id] ?? '');
+    return { id: f.id, nombre: f.nombre, precio_l: f.precio_l, ...(l.length ? { opcion: l.includes(op) ? op : l[0] } : {}) };
+  });
+  const dur = duracionCita(b, x, filas);
+  const ahora = ahoraLocal();
+  const inicio = `${ahora.slice(0, 14)}${String(Math.floor(Number(ahora.slice(14)) / 5) * 5).padStart(2, '0')}`;
+  const fin = sumarMin(inicio, dur);
+  const total = servicios.reduce((t: number, v: any) => t + v.precio_l, 0);
+  const cliente = await upsertCliente(c.env, d.telefono, d.nombre, false, inicio);
+  const codigo = codigoCorto();
+  const r = await c.env.DB.prepare(
+    `INSERT INTO citas (codigo, barbero_id, inicio, fin, duracion_min, nombre, nombre_publico, telefono, cliente_id, servicios, total_l, origen,
+       creado_en, estado, llego_en, atencion_en, confirmada_en, notas)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'manual', ?12, 'en_atencion', ?13, ?13, ?12, ?14 WHERE ${SIN_CHOQUE('?2', '?3', '?4')}`)
+    .bind(codigo, d.barbero_id, inicio, fin, dur, d.nombre, nombrePublico(d.nombre), d.telefono, cliente, JSON.stringify(servicios), total, utc(), ahora, d.notas)
+    .run().catch(() => ({ meta: { changes: 0 } }));
+  if (!r.meta.changes) return { error: `Ese barbero tiene otra cita o pausa en los próximos ${dur} min. Agéndalo en la siguiente hora libre.` };
+  return { codigo };
+}
 
 app.post('/api/bloqueos', personal, async (c) => {
   const s = c.get('sesion');
@@ -664,7 +801,6 @@ app.post('/api/bloqueos', personal, async (c) => {
 // ---------- Dueño: configuración ----------
 app.get('/api/config', dueno, async (c) => c.json({ ...(await datosBarberia(c.env)), version: VERSION_API }));
 
-const texto = (v: unknown, max: number) => String(v ?? '').replace(/[<>\r]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, max);
 
 /** Usuario de Instagram o TikTok: acepta "@usuario", "usuario" o el enlace del perfil. */
 function usuarioRed(v: unknown) {
@@ -788,8 +924,42 @@ app.put('/api/barberia', dueno, async (c) => {
     if (typeof l === 'string') return err(c, l);
     poner('cuentas', JSON.stringify(l));
   }
+  if (tiene('confirmar_auto')) poner('confirmar_auto', d.confirmar_auto ? 1 : 0);
+  if (tiene('politica_cancelacion')) poner('politica_cancelacion', texto(d.politica_cancelacion, 600));
+  if (tiene('cancelar_antes_min')) poner('cancelar_antes_min', Math.min(10080, Math.max(0, Math.round(Number(d.cancelar_antes_min)) || 0)));
+  if (tiene('recordatorio_min')) poner('recordatorio_min', entero(d.recordatorio_min, 0, 2880, 60));
+  if (tiene('mensajes')) {
+    const m: Record<string, string> = {};
+    for (const k of Object.keys(MENSAJES_BASE)) { const t = texto(d.mensajes?.[k], 400); if (t && t !== (MENSAJES_BASE as any)[k]) m[k] = t; }
+    poner('mensajes', JSON.stringify(m));
+  }
+  if (tiene('color')) {
+    if (d.color && !/^#[0-9a-fA-F]{6}$/.test(String(d.color))) return err(c, 'Elige un color válido.');
+    poner('color', d.color || null);
+  }
+  if (tiene('metodos_pago')) {
+    const l = Array.isArray(d.metodos_pago) ? METODOS_PAGO.filter((m) => d.metodos_pago.includes(m)) : [];
+    if (!l.length) return err(c, 'Deja al menos un método de pago.');
+    poner('metodos_pago', JSON.stringify(l));
+  }
+  if (tiene('telefono')) {
+    const t = d.telefono ? normalizarTel(String(d.telefono)) : null;
+    if (d.telefono && !t) return err(c, 'Revisa el teléfono de la barbería (8 dígitos).');
+    poner('telefono', t);
+  }
 
-  if (cols.length) await c.env.DB.prepare(`UPDATE barberia SET ${cols.join(', ')} WHERE id = 1`).bind(...vals).run();
+  if (cols.length) {
+    await c.env.DB.prepare(`UPDATE barberia SET ${cols.join(', ')} WHERE id = 1`).bind(...vals).run();
+    const NOMBRES: Record<string, string> = {
+      nombre: 'nombre', marca_titulo: 'logo', marca_subtitulo: 'logo', logo_con_texto: 'logo', descripcion: 'descripción', direccion: 'dirección',
+      whatsapp_numero: 'WhatsApp', mapa_url: 'mapa', instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', horario: 'horario', almuerzo: 'almuerzo',
+      duracion_cita_min: 'duración', intervalo_min: 'intervalo', tolerancia_min: 'tolerancia', recargo_l: 'recargo', dias_anticipacion: 'días de anticipación',
+      anticipacion_min: 'anticipación', agenda_abierta: 'agenda abierta', cuentas: 'cuentas bancarias', confirmar_auto: 'confirmación de citas',
+      politica_cancelacion: 'política de cancelación', cancelar_antes_min: 'política de cancelación', recordatorio_min: 'recordatorio', mensajes: 'mensajes',
+      color: 'color', metodos_pago: 'métodos de pago', telefono: 'teléfono',
+    };
+    await auditar(c, 'Cambió la configuración', [...new Set(cols.map((x) => NOMBRES[x.split(' ')[0]] ?? x.split(' ')[0]))].join(', '));
+  }
   return c.json({ ok: true });
 });
 
@@ -815,6 +985,7 @@ app.put('/api/duracion', dueno, async (c) => {
     sentencias.push(c.env.DB.prepare('UPDATE servicios SET duracion_min = ? WHERE id = ?').bind(v, Number(x.id) || 0));
   }
   await c.env.DB.batch(sentencias);
+  await auditar(c, 'Cambió la duración de las citas', `${general} min${intervalo ? ` · cada ${intervalo} min` : ''}${d.duracion_por_servicio ? ' · según el servicio' : ''}`);
   return c.json({ ok: true });
 });
 
@@ -832,7 +1003,7 @@ app.post('/api/barberos', dueno, async (c) => {
   if (pinTexto && (!d.pin_temporal || yoMismo) && (PINES_OBVIOS.has(pinTexto) || /^(\d)\1+$/.test(pinTexto)))
     return err(c, 'Ese PIN es muy fácil de adivinar. Elige otro o márcalo como temporal.');
   if (yoMismo && (!admin || d.activo === false)) return err(c, 'No puedes quitarte tu propio acceso de administrador.');
-  const actual = id ? await c.env.DB.prepare('SELECT pin_digitos, pin_hash FROM barberos WHERE id = ?').bind(id).first<any>() : null;
+  const actual = id ? await c.env.DB.prepare('SELECT pin_digitos, pin_hash, es_admin, permisos FROM barberos WHERE id = ?').bind(id).first<any>() : null;
   if (id && !actual) return err(c, 'Esa persona ya no existe.', 404);
   const digitos = pinTexto ? pinTexto.length : actual?.pin_hash ? actual.pin_digitos : 0;
   if (admin && digitos !== 6) return err(c, 'Un administrador necesita un PIN de 6 números. Escríbele uno.');
@@ -842,6 +1013,26 @@ app.post('/api/barberos', dueno, async (c) => {
   const apodo = limpiarNombre(d.apodo) || null;
   const telBarbero = d.telefono ? normalizarTel(String(d.telefono)) : null;
   if (d.telefono && !telBarbero) return err(c, 'Revisa el WhatsApp (8 dígitos).');
+  // Perfil, horario propio, comisión y permisos (si no vienen, se quedan como estaban)
+  const extra: string[] = [], extraV: unknown[] = [];
+  if (d.descripcion !== undefined) { extra.push('descripcion = ?'); extraV.push(texto(d.descripcion, 400)); }
+  if (d.especialidades !== undefined) { extra.push('especialidades = ?'); extraV.push(texto(d.especialidades, 160)); }
+  if (d.comision_pct !== undefined) { extra.push('comision_pct = ?'); extraV.push(Math.min(100, Math.max(0, Math.round(Number(d.comision_pct)) || 0))); }
+  if (d.permisos !== undefined) {
+    const p: Record<string, boolean> = {};
+    for (const k of Object.keys(PERMISOS_BASE)) p[k] = !!d.permisos?.[k];
+    extra.push('permisos = ?'); extraV.push(JSON.stringify(p));
+  }
+  if (d.horario !== undefined) {
+    let h: string | null = null;
+    if (d.horario) {
+      const o: Record<string, [string, string] | null> = {};
+      for (let i = 0; i < 7; i++) { const r = d.horario?.[i]; o[i] = Array.isArray(r) && hhmm(r[0]) && hhmm(r[1]) && r[0] < r[1] ? [r[0], r[1]] : null; }
+      h = JSON.stringify(o);
+    }
+    extra.push('horario = ?'); extraV.push(h);
+  }
+  const guardarExtra = async (bid: number) => { if (extra.length) await c.env.DB.prepare(`UPDATE barberos SET ${extra.join(', ')} WHERE id = ?`).bind(...extraV, bid).run(); };
   if (id) {
     await c.env.DB.prepare(
       `UPDATE barberos SET nombre = ?, apodo = ?, activo = ?, es_admin = ?, atiende = ?, telefono = ?, pin_hash = COALESCE(?, pin_hash),
@@ -850,13 +1041,18 @@ app.post('/api/barberos', dueno, async (c) => {
         pin, temporal, id).run();
     // Al cambiar PIN o permisos se cierran sus sesiones, salvo la de quien está haciendo el cambio
     const mia = await sha256(c.req.header('authorization')!.replace(/^Bearer /, ''));
-    await c.env.DB.prepare('DELETE FROM sesiones WHERE barbero_id = ? AND token_hash != ?').bind(id, mia).run();
+    const permisosNuevos = d.permisos !== undefined && JSON.stringify(leerPermisos(actual.permisos)) !== extraV[extra.indexOf('permisos = ?')];
+    if (pin || permisosNuevos || d.activo === false || admin !== actual.es_admin) await c.env.DB.prepare('DELETE FROM sesiones WHERE barbero_id = ? AND token_hash != ?').bind(id, mia).run();
+    await guardarExtra(id);
+    await auditar(c, 'Cambió a alguien del equipo', `${nombre}${pin ? ' · PIN nuevo' : ''}${d.activo === false ? ' · desactivado' : ''}`);
     return c.json({ ok: true, id });
   }
   const r = await c.env.DB.prepare(
     `INSERT INTO barberos (nombre, apodo, orden, pin_hash, pin_digitos, es_admin, atiende, telefono, debe_cambiar_pin)
      VALUES (?, ?, (SELECT COALESCE(MAX(orden), 0) + 1 FROM barberos), ?, 6, ?, ?, ?, ?)`)
     .bind(nombre, apodo, pin, admin, d.atiende === false ? 0 : 1, telBarbero, temporal).run();
+  await guardarExtra(Number(r.meta.last_row_id));
+  await auditar(c, 'Agregó a alguien al equipo', nombre);
   return c.json({ ok: true, id: r.meta.last_row_id });
 });
 
@@ -864,7 +1060,7 @@ app.post('/api/barberos', dueno, async (c) => {
 app.delete('/api/barberos/:id', dueno, async (c) => {
   const id = Number(c.req.param('id'));
   if (id === c.get('sesion').barbero_id) return err(c, 'No puedes borrarte a ti mismo.');
-  const b = await c.env.DB.prepare('SELECT id, foto_key FROM barberos WHERE id = ?').bind(id).first<any>();
+  const b = await c.env.DB.prepare('SELECT id, foto_key, nombre FROM barberos WHERE id = ?').bind(id).first<any>();
   if (!b) return err(c, 'Esa persona ya no existe.', 404);
   const citas = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM citas WHERE barbero_id = ?').bind(id).first<any>();
   if (citas.n) return err(c, `Tiene ${citas.n} cita${citas.n === 1 ? '' : 's'} en el historial. Desactívalo para que ya no aparezca ni pueda entrar.`, 409);
@@ -872,9 +1068,12 @@ app.delete('/api/barberos/:id', dueno, async (c) => {
     c.env.DB.prepare('DELETE FROM bloqueos WHERE barbero_id = ?').bind(id),
     c.env.DB.prepare('DELETE FROM sesiones WHERE barbero_id = ?').bind(id),
     c.env.DB.prepare('DELETE FROM suscripciones_push WHERE barbero_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM dias_libres WHERE barbero_id = ?').bind(id),
+    c.env.DB.prepare('UPDATE galeria SET barbero_id = NULL WHERE barbero_id = ?').bind(id),
     c.env.DB.prepare('DELETE FROM barberos WHERE id = ?').bind(id),
   ]);
   if (b.foto_key) await c.env.ARCHIVOS?.delete(b.foto_key).catch(() => {});
+  await auditar(c, 'Borró a alguien del equipo', b.nombre);
   return c.json({ ok: true });
 });
 
@@ -884,16 +1083,29 @@ app.post('/api/servicios', dueno, async (c) => {
   const precio = Math.round(Number(d.precio_l));
   if (nombre.length < 2) return err(c, 'Escribe el nombre del servicio.');
   if (d.precio_l === '' || d.precio_l === null || !Number.isFinite(precio) || precio < 0 || precio > 100000) return err(c, 'Escribe un precio válido en lempiras.');
-  const desc = texto(d.descripcion, 120);
+  const desc = texto(d.descripcion, 300);
   const id = Number(d.id) || null;
+  // Opciones (p. ej. colocho, ondulación, semiondulación), quién lo hace y si está disponible ahora
+  const opciones = Array.isArray(d.opciones) ? [...new Set(d.opciones.map((o: unknown) => limpiarNombre(o).slice(0, 30)).filter((o: string) => o.length > 0))].slice(0, 12) : [];
+  if (opciones.length === 1) return err(c, 'Pon al menos dos opciones, o ninguna.');
+  const barberos = Array.isArray(d.barberos) && d.barberos.length ? [...new Set(d.barberos.map(Number).filter(Boolean))] : null;
+  // La web manda 0/1 (de la base) o true/false: los dos sirven
+  const apagado = (v: unknown) => v === false || v === 0 || v === '0';
+  const extra = [opciones.length ? JSON.stringify(opciones) : null, barberos ? JSON.stringify(barberos) : null,
+    apagado(d.disponible) ? 0 : 1, texto(d.aviso, 140) || null, apagado(d.mostrar_no_disponible) ? 0 : 1];
   if (id) {
-    if (d.activo === false && (await ultimoServicio(c, id))) return err(c, 'Debe quedar al menos un servicio visible.');
-    await c.env.DB.prepare('UPDATE servicios SET nombre = ?, descripcion = ?, precio_l = ?, activo = ? WHERE id = ?')
-      .bind(nombre, desc, precio, d.activo === false ? 0 : 1, id).run();
+    if (apagado(d.activo) && (await ultimoServicio(c, id))) return err(c, 'Debe quedar al menos un servicio visible.');
+    const antes = await c.env.DB.prepare('SELECT precio_l FROM servicios WHERE id = ?').bind(id).first<any>();
+    await c.env.DB.prepare(`UPDATE servicios SET nombre = ?, descripcion = ?, precio_l = ?, activo = ?, opciones = ?, barberos = ?, disponible = ?, aviso = ?,
+        mostrar_no_disponible = ? WHERE id = ?`)
+      .bind(nombre, desc, precio, apagado(d.activo) ? 0 : 1, ...extra, id).run();
+    await auditar(c, 'Cambió un servicio', `${nombre}${antes && antes.precio_l !== precio ? ` · precio L ${antes.precio_l} → L ${precio}` : ''}${apagado(d.disponible) ? ' · no disponible' : ''}${apagado(d.activo) ? ' · oculto' : ''}`);
     return c.json({ ok: true, id });
   }
-  const r = await c.env.DB.prepare('INSERT INTO servicios (nombre, descripcion, precio_l, orden) VALUES (?, ?, ?, (SELECT COALESCE(MAX(orden), 0) + 1 FROM servicios))')
-    .bind(nombre, desc, precio).run();
+  const r = await c.env.DB.prepare(`INSERT INTO servicios (nombre, descripcion, precio_l, orden, opciones, barberos, disponible, aviso, mostrar_no_disponible, activo)
+      VALUES (?, ?, ?, (SELECT COALESCE(MAX(orden), 0) + 1 FROM servicios), ?, ?, ?, ?, ?, ?)`)
+    .bind(nombre, desc, precio, ...extra, apagado(d.activo) ? 0 : 1).run();
+  await auditar(c, 'Agregó un servicio', `${nombre} · L ${precio}`);
   return c.json({ ok: true, id: r.meta.last_row_id });
 });
 
@@ -908,21 +1120,34 @@ async function ultimoServicio(c: C, id: number) {
 app.delete('/api/servicios/:id', dueno, async (c) => {
   const id = Number(c.req.param('id'));
   if (await ultimoServicio(c, id)) return err(c, 'Debe quedar al menos un servicio visible.');
+  const sv = await c.env.DB.prepare('SELECT nombre, foto_key FROM servicios WHERE id = ?').bind(id).first<any>();
   await c.env.DB.prepare('DELETE FROM servicios WHERE id = ?').bind(id).run();
+  if (sv?.foto_key) await c.env.ARCHIVOS?.delete(sv.foto_key).catch(() => {});
+  await auditar(c, 'Borró un servicio', sv?.nombre ?? `#${id}`);
   return c.json({ ok: true });
 });
 
 // Mover un servicio o una persona del equipo arriba o abajo en la lista
 app.post('/api/orden', dueno, async (c) => {
   const d = await cuerpo(c);
-  const tabla = d.tipo === 'barberos' ? 'barberos' : d.tipo === 'servicios' ? 'servicios' : null;
+  const tabla = (['barberos', 'servicios', 'galeria', 'promociones'] as const).find((t) => t === d.tipo) ?? null;
   const ids = Array.isArray(d.ids) ? d.ids.map(Number).filter(Boolean).slice(0, 200) : [];
   if (!tabla || !ids.length) return err(c, 'Datos incompletos.');
   await c.env.DB.batch(ids.map((id: number, i: number) => c.env.DB.prepare(`UPDATE ${tabla} SET orden = ? WHERE id = ?`).bind(i + 1, id)));
   return c.json({ ok: true });
 });
 
-// Foto de barbero o logo en R2. La web reduce la imagen en el teléfono antes de subirla.
+// Imágenes en R2: logo, foto de barbero, de servicio, de promoción o una foto nueva de la galería.
+// La web reduce la imagen en el teléfono antes de subirla.
+type Destino = { tabla: string; col: string; id: number | null; prefijo: string };
+function destinoDe(c: C): Destino {
+  const q = (k: string) => Number(c.req.query(k)) || null;
+  if (q('barbero')) return { tabla: 'barberos', col: 'foto_key', id: q('barbero'), prefijo: `barberos/${q('barbero')}` };
+  if (q('servicio')) return { tabla: 'servicios', col: 'foto_key', id: q('servicio'), prefijo: `servicios/${q('servicio')}` };
+  if (q('promo')) return { tabla: 'promociones', col: 'foto_key', id: q('promo'), prefijo: `promos/${q('promo')}` };
+  if (c.req.query('galeria')) return { tabla: 'galeria', col: 'foto_key', id: null, prefijo: 'galeria/foto' };
+  return { tabla: 'barberia', col: 'logo_key', id: 1, prefijo: 'logo' };
+}
 app.post('/api/archivos', dueno, async (c) => {
   if (!c.env.ARCHIVOS) return err(c, 'El almacenamiento de imágenes (R2) no está configurado.');
   const tipo = (c.req.header('content-type') ?? '').split(';')[0].trim();
@@ -931,28 +1156,34 @@ app.post('/api/archivos', dueno, async (c) => {
   const datos = await c.req.arrayBuffer();
   if (!datos.byteLength) return err(c, 'La imagen está vacía.');
   if (datos.byteLength > 2 * 1024 * 1024) return err(c, 'La imagen pesa más de 2 MB.');
-  const barbero = Number(c.req.query('barbero')) || null;
-  const antes = barbero
-    ? await c.env.DB.prepare('SELECT foto_key AS k FROM barberos WHERE id = ?').bind(barbero).first<any>()
-    : await c.env.DB.prepare('SELECT logo_key AS k FROM barberia WHERE id = 1').first<any>();
-  if (barbero && !antes) return err(c, 'Esa persona ya no existe.', 404);
-  const clave = `${barbero ? `barberos/${barbero}` : 'logo'}-${aleatorioHex(4)}.${ext}`;
+  const dst = destinoDe(c);
+  const clave = `${dst.prefijo}-${aleatorioHex(4)}.${ext}`;
+  if (dst.tabla === 'galeria') {
+    // Foto nueva de trabajos realizados: se agrega al inicio de la galería
+    await c.env.ARCHIVOS.put(clave, datos, { httpMetadata: { contentType: tipo } });
+    const r = await c.env.DB.prepare(`INSERT INTO galeria (foto_key, descripcion, barbero_id, orden, creado_en)
+      VALUES (?, ?, ?, (SELECT COALESCE(MIN(orden), 0) - 1 FROM galeria), ?)`)
+      .bind(clave, texto(c.req.query('descripcion'), 140), Number(c.req.query('de')) || null, utc()).run();
+    await auditar(c, 'Subió una foto a la galería');
+    return c.json({ clave, id: r.meta.last_row_id });
+  }
+  const antes = await c.env.DB.prepare(`SELECT ${dst.col} AS k FROM ${dst.tabla} WHERE id = ?`).bind(dst.id).first<any>();
+  if (!antes) return err(c, 'Ya no existe.', 404);
   await c.env.ARCHIVOS.put(clave, datos, { httpMetadata: { contentType: tipo } });
-  if (barbero) await c.env.DB.prepare('UPDATE barberos SET foto_key = ? WHERE id = ?').bind(clave, barbero).run();
-  else await c.env.DB.prepare('UPDATE barberia SET logo_key = ? WHERE id = 1').bind(clave).run();
-  if (antes?.k) await c.env.ARCHIVOS.delete(antes.k).catch(() => {});
+  await c.env.DB.prepare(`UPDATE ${dst.tabla} SET ${dst.col} = ? WHERE id = ?`).bind(clave, dst.id).run();
+  if (antes.k) await c.env.ARCHIVOS.delete(antes.k).catch(() => {});
+  await auditar(c, dst.tabla === 'barberia' ? 'Cambió el logo' : 'Cambió una foto', dst.tabla);
   return c.json({ clave });
 });
 
-// Quitar el logo subido (vuelve el emblema original) o la foto de un barbero
+// Quitar una imagen (el logo vuelve al emblema original)
 app.delete('/api/archivos', dueno, async (c) => {
-  const barbero = Number(c.req.query('barbero')) || null;
-  const antes = barbero
-    ? await c.env.DB.prepare('SELECT foto_key AS k FROM barberos WHERE id = ?').bind(barbero).first<any>()
-    : await c.env.DB.prepare('SELECT logo_key AS k FROM barberia WHERE id = 1').first<any>();
-  if (barbero) await c.env.DB.prepare('UPDATE barberos SET foto_key = NULL WHERE id = ?').bind(barbero).run();
-  else await c.env.DB.prepare('UPDATE barberia SET logo_key = NULL WHERE id = 1').run();
+  const dst = destinoDe(c);
+  if (dst.tabla === 'galeria') return err(c, 'Para quitar una foto de la galería usa su botón Borrar.');
+  const antes = await c.env.DB.prepare(`SELECT ${dst.col} AS k FROM ${dst.tabla} WHERE id = ?`).bind(dst.id).first<any>();
+  await c.env.DB.prepare(`UPDATE ${dst.tabla} SET ${dst.col} = NULL WHERE id = ?`).bind(dst.id).run();
   if (antes?.k) await c.env.ARCHIVOS?.delete(antes.k).catch(() => {});
+  await auditar(c, dst.tabla === 'barberia' ? 'Quitó el logo' : 'Quitó una foto', dst.tabla);
   return c.json({ ok: true });
 });
 
@@ -1126,12 +1357,27 @@ app.post('/api/whatsapp/simular', dueno, async (c) => {
   return c.json(await procesarEntrante(c.env, d.telefono, String(d.texto ?? '').slice(0, 500), undefined, 'Cliente'));
 });
 
+rutasCuentas(app);
+rutasNegocio(app);
+
 app.notFound((c) => c.json({ error: 'No encontrado' }, 404));
 
 export default {
   fetch: app.fetch,
   async scheduled(_e: ScheduledController, env: Env) {
     const ahora = ahoraLocal();
-    await tareasProgramadas(env, ahora, sumarMin(ahora, 65), sumarDias(ahora.slice(0, 10), -90));
+    // El recordatorio sale cuando falta lo que el dueño configuró (por omisión, 1 hora)
+    const b = await env.DB.prepare('SELECT recordatorio_min FROM barberia WHERE id = 1').first<any>().catch(() => null);
+    const antes = b?.recordatorio_min ?? 60;
+    const limite = antes ? sumarMin(ahora, antes + 5) : ahora;
+    // Notificación en el teléfono de los clientes con cuenta (las citas sin WhatsApp se marcan aquí)
+    const debidas = (await env.DB.prepare(
+      `SELECT id, codigo, telefono FROM citas WHERE estado = 'agendada' AND recordatorio_enviado = 0 AND inicio > ? AND inicio <= ?`).bind(ahora, limite).all<any>()).results;
+    for (const x of debidas) {
+      await avisarCliente(env, x.codigo, 'recordatorio').catch((e) => console.error('recordatorio push', e));
+      if (!x.telefono) await env.DB.prepare('UPDATE citas SET recordatorio_enviado = 1 WHERE id = ?').bind(x.id).run();
+    }
+    const m = await env.DB.prepare('SELECT mensajes FROM barberia WHERE id = 1').first<any>().catch(() => null);
+    await tareasProgramadas(env, ahora, limite, sumarDias(ahora.slice(0, 10), -90), jsonDe<Record<string, string>>(m?.mensajes, {}).recordatorio);
   },
 };

@@ -4,12 +4,13 @@ import { DEMO, api, token } from '../api';
 import Agenda from '../Agenda';
 import CompartirQR from '../CompartirQR';
 import Notificaciones from '../Notificaciones';
+import { MisNumeros } from '../Personal';
 import { Aviso, Cargando, Logo, Pagina, useDatos } from '../ui';
 
 export default function Barbero() {
   const [dentro, setDentro] = useState(!!token.leer());
   const { datos: yo, error, recargar } = useDatos<any>(dentro ? '/auth/yo' : null);
-  const [vista, setVista] = useState<'agenda' | 'qr'>('agenda');
+  const [vista, setVista] = useState<'agenda' | 'numeros' | 'qr'>('agenda');
   if (dentro && error?.estado === 401) { token.guardar(null); setDentro(false); }
   if (!dentro) return <Entrar onListo={() => setDentro(true)} />;
   if (yo?.cambiar_pin) return <CambiarPin onListo={recargar} />;
@@ -22,12 +23,16 @@ export default function Barbero() {
       {yo && (
         <div className="mt-4 flex gap-2">
           <button aria-pressed={vista === 'agenda'} onClick={() => setVista('agenda')} className={`pestana flex-1 border py-2 ${vista === 'agenda' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Agenda</button>
+          {(yo.version ?? 0) >= 6 && yo.atiende && yo.permisos?.ver_ganancias !== false && (
+            <button aria-pressed={vista === 'numeros'} onClick={() => setVista('numeros')} className={`pestana flex-1 border py-2 ${vista === 'numeros' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Mis números</button>
+          )}
           <button aria-pressed={vista === 'qr'} onClick={() => setVista('qr')} className={`pestana flex-1 border py-2 ${vista === 'qr' ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>Mi QR</button>
           {yo.rol === 'dueno' && <Link to="/dueno" className="pestana flex-1 border border-oro py-2 text-center text-oro">Panel</Link>}
         </div>
       )}
       <div className="mt-4">
-        {!yo ? <Cargando /> : vista === 'agenda' ? <><Notificaciones /><Agenda rol={yo.rol} /></>
+        {!yo ? <Cargando /> : vista === 'agenda' ? <><Notificaciones /><Agenda rol={yo.rol} yo={yo} /></>
+          : vista === 'numeros' ? <MisNumeros barbero={yo.barbero_id} />
           : <CompartirQR barberoId={yo.atiende ? yo.barbero_id : null} />}
       </div>
     </Pagina>
