@@ -61,7 +61,10 @@ body {
 .senalar-arriba { animation: senalar-arriba 1s ease-in-out infinite; }
 @keyframes senalar-abajo { 50% { transform: translateY(12px); } }
 @keyframes senalar-arriba { 50% { transform: translateY(-12px); } }
-@media (prefers-reduced-motion: reduce) { .puntos span, .aparecer, .senalar-abajo, .senalar-arriba { animation: none; } }
+/* Confeti al ganar en la ruleta */
+.confeti { position: absolute; top: -14px; border-radius: 2px; animation-name: caer; animation-timing-function: cubic-bezier(.3,.1,.7,1); animation-fill-mode: forwards; }
+@keyframes caer { to { transform: translateY(105vh) rotate(760deg); opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .puntos span, .aparecer, .senalar-abajo, .senalar-arriba { animation: none; } .confeti { display: none; } }
 
 .ticket { border: 1px solid var(--color-borde); border-radius: 1.25rem; background: var(--color-carta); }
 

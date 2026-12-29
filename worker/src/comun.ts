@@ -9,7 +9,8 @@ export type App = Hono<Vars>;
 /** Sube cuando la API gana funciones que la web necesita saber si están publicadas. */
 // 2: configuración desde el teléfono · 3: cuentas para transferencias · 4: comprobantes · 5: duración de citas
 // 6: proyecto completo (cuentas de clientes, caja, promociones, galería, reseñas, inventario, estados de la cita…)
-export const VERSION_API = 6;
+// 7: ruleta de premios
+export const VERSION_API = 7;
 
 export const err = (c: C, mensaje: string, estado: 400 | 401 | 403 | 404 | 409 | 429 = 400, extra: object = {}) =>
   c.json({ error: mensaje, ...extra }, estado);

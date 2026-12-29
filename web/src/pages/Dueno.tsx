@@ -9,11 +9,14 @@ import CompartirQR, { urlPublica } from '../CompartirQR';
 import { CambiarPin } from './Barbero';
 import Notificaciones from '../Notificaciones';
 import { Caja, CuentasClientes, FichaCliente, GaleriaAdmin, Inventario, Promociones, Reportes, Resenas } from '../Negocio';
+import { RuletaAdmin } from '../Ruleta';
 import { Aviso, Carta, Cargando, Logo, Pagina, useDatos } from '../ui';
 
-const PESTANAS = ['Panel', 'Agenda', 'Caja', 'Clientes', 'Promociones', 'Galería', 'Reseñas', 'Inventario', 'Reportes', 'Configuración', 'WhatsApp', 'Actividad', 'Cartel'] as const;
+const PESTANAS = ['Panel', 'Agenda', 'Caja', 'Clientes', 'Promociones', 'Ruleta', 'Galería', 'Reseñas', 'Inventario', 'Reportes', 'Configuración', 'WhatsApp', 'Actividad', 'Cartel'] as const;
 /** Secciones que necesitan la API nueva (v6). */
 const NUEVAS = new Set(['Caja', 'Promociones', 'Galería', 'Reseñas', 'Inventario', 'Reportes']);
+/** Secciones que necesitan la API v7 (ruleta de premios). */
+const V7 = new Set(['Ruleta']);
 
 export default function Dueno() {
   const [dentro, setDentro] = useState(!!token.leer());
@@ -33,7 +36,7 @@ export default function Dueno() {
           <button className="text-sm text-tenue underline" onClick={async () => { await api('/auth/salir', {}).catch(() => {}); token.guardar(null); setDentro(false); }}>Salir</button>
         </div>
         <nav className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="Secciones">
-          {PESTANAS.filter((p) => (yo.version ?? 0) >= 6 || !NUEVAS.has(p)).map((p) => (
+          {PESTANAS.filter((p) => ((yo.version ?? 0) >= 6 || !NUEVAS.has(p)) && ((yo.version ?? 0) >= 7 || !V7.has(p))).map((p) => (
             <button key={p} aria-current={tab === p ? 'page' : undefined} onClick={() => { if (tab === p) setVuelta((v) => v + 1); setTab(p); }}
               className={`pestana shrink-0 border px-4 py-2 ${tab === p ? 'border-crema bg-crema text-fondo' : 'border-borde'}`}>{p}</button>
           ))}
@@ -46,6 +49,7 @@ export default function Dueno() {
         {tab === 'Caja' && <Caja />}
         {tab === 'Clientes' && <Clientes v6={(yo.version ?? 0) >= 6} />}
         {tab === 'Promociones' && <Promociones />}
+        {tab === 'Ruleta' && <RuletaAdmin />}
         {tab === 'Galería' && <GaleriaAdmin />}
         {tab === 'Reseñas' && <Resenas />}
         {tab === 'Inventario' && <Inventario />}

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { L, METODOS, api, diaTexto, metodosDe, duracion, hora12, minutosEntre, rangoTexto, serviciosTexto, token } from '../api';
 import { VerComprobante } from '../Agenda';
 import { Cobrar, Estado } from '../Personal';
+import { GirarRuleta, PremioCita } from '../Ruleta';
 import Escaner from '../Escaner';
 import { Aviso, Cargando, Logo, Pagina, useDatos } from '../ui';
 import { CambiarPin, Entrar } from './Barbero';
@@ -68,6 +69,7 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
   const [captura, setCaptura] = useState(false);
   const [escanear, setEscanear] = useState(false);
   const [cobrar, setCobrar] = useState<any>(null);
+  const [ruleta, setRuleta] = useState(false);
   // API nueva: llegada, inicio y fin son pasos separados, y se registra el pago
   const v6 = (yo.version ?? 0) >= 6;
   const puedeCobrar = v6 && (yo.rol === 'dueno' || yo.permisos?.cobrar);
@@ -175,6 +177,9 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
               onClick={() => hacer([[cita.id, 'termine']], `Listo: cita de ${primero(nombre)} completada.`)}>{v6 ? 'Completada' : 'Terminé'}</button>
           </>)}
           {estado === 'terminada' && !hecho && <Aviso tono="verde">Esta cita ya fue completada.</Aviso>}
+          {cita && ['en_atencion', 'terminada'].includes(estado) && (
+            <PremioCita c={cita} activa={!!ag?.barberia?.ruleta_activa} grande onGirar={() => setRuleta(true)} onCambio={recargar} />
+          )}
           {estado === 'terminada' && puedeCobrar && (cita.pagado_l ?? 0) < cita.total_l && (
             <button className="btn btn-primario mt-3 !min-h-16" onClick={() => setCobrar(cita)}>Registrar pago · falta {L(cita.total_l - (cita.pagado_l ?? 0))}</button>
           )}
@@ -195,6 +200,7 @@ function Recibir({ codigo, yo, pub, recargarPub, onSalir }: { codigo: string; yo
         <button className="btn btn-linea !border-oro !text-oro" onClick={() => setEscanear(true)}>Escanear otro</button>
         <Link to="/barbero" className="btn btn-linea">Ir a la agenda</Link>
       </div>
+      {ruleta && cita && <GirarRuleta cita={cita} onCerrar={() => { setRuleta(false); recargar(); }} />}
       {captura && cita && <VerComprobante cita={cita} onCerrar={() => setCaptura(false)} />}
       {cobrar && <Cobrar cita={cobrar} metodos={metodosDe(ag?.barberia)} dueno={yo.rol === 'dueno'}
         onCerrar={(ok) => { setCobrar(null); if (ok) { setHecho('Pago registrado.'); recargar(); } }} />}

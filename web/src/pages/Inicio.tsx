@@ -120,6 +120,15 @@ export default function Inicio() {
         </section>
       )}
 
+      {datos.ruleta?.premios?.length > 0 && (
+        <section className="mt-16 rounded-2xl border border-oro/40 bg-oro/[.05] px-5 py-6 text-center" aria-labelledby="titulo-ruleta">
+          <div className="etiqueta">Sorpresa</div>
+          <h2 id="titulo-ruleta" className="titulo mt-2 text-3xl">Ruleta de premios</h2>
+          <p className="mt-2 text-tenue">Al terminar tu corte, tu barbero puede regalarte un giro. Puedes ganar:</p>
+          <p className="display mt-2 text-2xl text-oro">{datos.ruleta.premios.join(' · ')}</p>
+        </section>
+      )}
+
       <section className="mt-16" aria-labelledby="titulo-servicios">
         <div className="text-center">
           <div className="etiqueta">Servicios</div>

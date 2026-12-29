@@ -161,6 +161,13 @@ export default function Cita() {
           <button className="btn btn-exito mt-2" onClick={() => mover(antes.inicio)}>Adelantar a las {hora12(antes.hora)}</button>
         </div>
       )}
+      {c.ruleta?.es_premio ? (
+        <div className="mt-4 rounded-2xl border border-oro/60 bg-oro/[.08] p-4 text-center">
+          <div className="etiqueta">Ruleta de premios</div>
+          <div className="display mt-2 text-4xl text-oro">{c.ruleta.premio}</div>
+          <p className="mt-1 text-sm text-tenue">{c.ruleta.entregado_en ? '¡Ya es tuyo! Gracias por tu visita.' : `Lo ganaste en esta cita. Pídeselo a ${c.barbero} mostrándole esta pantalla.`}</p>
+        </div>
+      ) : null}
       {c.estado === 'terminada' && <Calificar codigo={c.codigo} barbero={c.barbero} resena={c.resena} onListo={recargar} />}
 
       {c.estado === 'agendada' && !c.llego_en && faltan > 0 && (

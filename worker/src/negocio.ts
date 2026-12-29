@@ -397,6 +397,7 @@ export function rutasNegocio(app: App) {
       pagos: 'SELECT * FROM pagos', gastos: 'SELECT * FROM gastos', promociones: 'SELECT * FROM promociones', galeria: 'SELECT * FROM galeria',
       resenas: 'SELECT * FROM resenas', productos: 'SELECT * FROM productos', movimientos: 'SELECT * FROM movimientos',
       dias_libres: 'SELECT * FROM dias_libres', bloqueos: 'SELECT * FROM bloqueos', usuarios: 'SELECT id, email, nombre, rol, creado_en FROM usuarios',
+      ruleta_premios: 'SELECT * FROM ruleta_premios', ruleta_giros: 'SELECT * FROM ruleta_giros',
       auditoria: 'SELECT * FROM auditoria ORDER BY id DESC LIMIT 5000',
     };
     const salida: Record<string, unknown> = { creado_en: utc(), version: 1 };

@@ -16,6 +16,7 @@ import { jsonDe, leerPermisos, esLocal, PERMISOS_BASE } from './comun';
 import { leerPromo, mejorPromo } from './promos';
 import { leerCuenta, rutasCuentas, avisarCliente, MENSAJES_BASE } from './cuentas';
 import { rutasNegocio, SQL_PAGADO } from './negocio';
+import { rutasRuleta, ruletaPublica } from './ruleta';
 import { clavesVapid, enviarPush, guardarSuscripcion, notificarPersonal } from './push';
 import { enviarWA, ofrecerHora, procesarEntrante, firmaValida, manejarWebhook, tareasProgramadas, waConfigurado } from './whatsapp';
 
@@ -71,7 +72,7 @@ app.get('/api/barberia', async (c) => {
   for (let i = 0; i <= Math.min(d.barberia.dias_anticipacion, 7) && !proxima && d.barberia.agenda_abierta; i++) {
     proxima = (await disponibilidad(c.env, sumarDias(hoy, i))).find((h) => h.barberos.length)?.inicio ?? null;
   }
-  const [promos, fotos, resenas, notas, cerrados] = await Promise.all([
+  const [promos, fotos, resenas, notas, cerrados, ruleta] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM promociones WHERE activa = 1 AND (desde IS NULL OR desde <= ?1) AND (hasta IS NULL OR hasta >= ?1) ORDER BY orden, id DESC')
       .bind(hoy).all<any>().then((r) => r.results).catch(() => []),
     c.env.DB.prepare('SELECT id, foto_key, descripcion, barbero_id FROM galeria ORDER BY orden, id DESC LIMIT 60').all<any>().then((r) => r.results).catch(() => []),
@@ -81,6 +82,7 @@ app.get('/api/barberia', async (c) => {
       .all<any>().then((r) => r.results).catch(() => []),
     c.env.DB.prepare('SELECT desde, hasta, motivo FROM dias_libres WHERE barbero_id IS NULL AND hasta >= ? ORDER BY desde LIMIT 20')
       .bind(hoy).all<any>().then((r) => r.results).catch(() => []),
+    ruletaPublica(c),
   ]);
   const nota = (id: number) => notas.find((n: any) => n.barbero_id === id);
   const { mensajes, ...publica } = d.barberia;
@@ -93,7 +95,7 @@ app.get('/api/barberia', async (c) => {
     personal: d.barberos.filter((x: any) => x.activo && x.con_pin).map((x: any) => ({ id: x.id, nombre: x.nombre, apodo: x.apodo, pin_digitos: x.pin_digitos })),
     // Los servicios pausados siguen en el catálogo con su aviso, salvo que el dueño decida ocultarlos
     servicios: d.servicios.filter((x: any) => x.activo && (x.disponible !== 0 || x.mostrar_no_disponible !== 0)),
-    promociones: promos.map((p: any) => ({ ...p, servicios: jsonDe(p.servicios, []) })), galeria: fotos, resenas, cerrados,
+    promociones: promos.map((p: any) => ({ ...p, servicios: jsonDe(p.servicios, []) })), galeria: fotos, resenas, cerrados, ruleta,
     proxima_libre: proxima, ahora: ahoraLocal(), version: VERSION_API,
   });
 });
@@ -289,9 +291,10 @@ app.get('/api/citas/:codigo', async (c) => {
   b.cuentas = cuentasVisibles(leerCuentas(todo.cuentas));
   const resena = await c.env.DB.prepare('SELECT estrellas, comentario FROM resenas WHERE cita_id = ?').bind(cita._id).first<any>().catch(() => null);
   const pagado = await c.env.DB.prepare(`SELECT ${SQL_PAGADO} AS n FROM citas c WHERE c.id = ?`).bind(cita._id).first<any>().catch(() => ({ n: 0 }));
+  const ruleta = await c.env.DB.prepare('SELECT premio, es_premio, entregado_en FROM ruleta_giros WHERE cita_id = ?').bind(cita._id).first<any>().catch(() => null);
   const { _id, ...resto } = cita;
   return c.json({
-    cita: { ...resto, servicios: JSON.parse(cita.servicios), promocion: jsonDe(cita.promocion, null), resena: resena ?? null, pagado_l: pagado?.n ?? 0 },
+    cita: { ...resto, servicios: JSON.parse(cita.servicios), promocion: jsonDe(cita.promocion, null), resena: resena ?? null, pagado_l: pagado?.n ?? 0, ruleta: ruleta ?? null },
     barberia: b, ahora: ahoraLocal(), version: VERSION_API,
   });
 });
@@ -593,8 +596,9 @@ app.get('/api/agenda', personal, async (c) => {
       `SELECT c.id, c.codigo, c.barbero_id, c.inicio, c.fin, c.duracion_min, c.estado, c.nombre, c.nombre_publico, c.telefono, c.servicios,
               c.total_l, c.recargo_l, c.origen, c.llego_en, c.terminado_en, k.no_llegadas, k.visitas,
               (c.comprobante_key IS NOT NULL) AS con_comprobante, c.comprobante_en, c.notas, c.metodo_pago, c.confirmada_en,
-              c.atencion_en, c.descuento_l, c.promocion, c.cuenta_id, c.cliente_id, ${SQL_PAGADO} AS pagado_l
-       FROM citas c LEFT JOIN clientes k ON k.id = c.cliente_id
+              c.atencion_en, c.descuento_l, c.promocion, c.cuenta_id, c.cliente_id, ${SQL_PAGADO} AS pagado_l,
+              g.id AS ruleta_id, g.premio AS ruleta_premio, g.es_premio AS ruleta_es_premio, g.entregado_en AS ruleta_entregado
+       FROM citas c LEFT JOIN clientes k ON k.id = c.cliente_id LEFT JOIN ruleta_giros g ON g.cita_id = c.id
        WHERE c.inicio LIKE ?1 AND (?2 IS NULL OR c.barbero_id = ?2) AND c.estado != 'cancelada' ORDER BY c.inicio, c.id`)
       .bind(fecha + '%', barbero).all<any>(),
     c.env.DB.prepare('SELECT barbero_id, inicio, fin FROM bloqueos WHERE inicio LIKE ?1 AND (?2 IS NULL OR barbero_id = ?2)').bind(fecha + '%', barbero).all<any>(),
@@ -1359,6 +1363,7 @@ app.post('/api/whatsapp/simular', dueno, async (c) => {
 
 rutasCuentas(app);
 rutasNegocio(app);
+rutasRuleta(app);
 
 app.notFound((c) => c.json({ error: 'No encontrado' }, 404));
 

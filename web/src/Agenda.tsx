@@ -3,6 +3,7 @@ import { L, METODOS, api, diaTexto, metodosDe, hora12, minutosEntre, serviciosTe
 import Escaner from './Escaner';
 import { urlComprobante } from './imagen';
 import { Calendario, Cobrar, EditarCita, Estado } from './Personal';
+import { GirarRuleta, PremioCita } from './Ruleta';
 import { Aviso, Cargando, useDatos } from './ui';
 
 export default function Agenda({ rol, yo }: { rol: 'barbero' | 'dueno'; yo?: any }) {
@@ -19,6 +20,7 @@ export default function Agenda({ rol, yo }: { rol: 'barbero' | 'dueno'; yo?: any
   const [escanear, setEscanear] = useState(false);
   const [cobrar, setCobrar] = useState<any>(null);
   const [editar, setEditar] = useState<any>(null);
+  const [ruleta, setRuleta] = useState<any>(null);
   // Con la API nueva (v6) llegar e iniciar la atención son dos pasos, y hay caja, reprogramar y clientes sin cita
   const v6 = (yo?.version ?? 0) >= 6;
   const permisos = yo?.permisos ?? { crear_citas: true, cobrar: true };
@@ -39,6 +41,7 @@ export default function Agenda({ rol, yo }: { rol: 'barbero' | 'dueno'; yo?: any
   const esHoy = dia === hoy;
   const activos = datos.barberos.filter((x: any) => x.activo && x.atiende !== 0);
   const metodos = metodosDe(datos.barberia);
+  const conRuleta = !!datos.barberia.ruleta_activa;
 
   async function hacer(fn: () => Promise<unknown>) {
     setOcupado(true); setFallo('');
@@ -188,6 +191,7 @@ export default function Agenda({ rol, yo }: { rol: 'barbero' | 'dueno'; yo?: any
                       )}
                       {v6 && c.estado === 'agendada' && (c.pagado_l ?? 0) > 0 && <div className="text-sm text-verde">Anticipo {L(c.pagado_l)}</div>}
                       {pago(c)}
+                      <PremioCita c={c} activa={conRuleta} onGirar={() => setRuleta(c)} onCambio={recargar} />
                       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                         {v6 && c.estado === 'agendada' && !c.confirmada_en && <button className="font-semibold text-oro underline" disabled={ocupado} onClick={() => accion(c.id, 'confirmar')}>Confirmar</button>}
                         {c.estado === 'agendada' && !c.llego_en && esHoy && (v6 || !enCurso) && <button className="font-semibold underline" disabled={ocupado} onClick={() => accion(c.id, 'llego')}>{v6 ? 'Llegó' : 'Atender ahora'}</button>}
@@ -218,6 +222,7 @@ export default function Agenda({ rol, yo }: { rol: 'barbero' | 'dueno'; yo?: any
       {manual && <Manual inicio={manual === 'ahora' ? null : manual} barbero={barbero} servicios={datos.servicios.filter((s: any) => s.activo && s.disponible !== 0)} metodos={v6 ? metodos : []}
         onCerrar={(ok) => { setManual(null); if (ok) recargar(); }} />}
       {cobrar && <Cobrar cita={cobrar} metodos={metodos} dueno={rol === 'dueno'} onCerrar={(ok) => { setCobrar(null); if (ok) recargar(); }} />}
+      {ruleta && <GirarRuleta cita={ruleta} onCerrar={() => { setRuleta(null); recargar(); }} />}
       {editar && <EditarCita cita={editar} barberos={activos} horario={datos.barberia.horario} dias={Math.max(datos.barberia.dias_anticipacion, 30)} dueno={rol === 'dueno'} hoy={hoy}
         onCerrar={(ok) => { setEditar(null); if (ok) recargar(); }} />}
     </div>
