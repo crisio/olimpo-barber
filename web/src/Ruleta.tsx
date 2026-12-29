@@ -14,17 +14,20 @@ const COLORES = [['#c9a96a', '#0a0a0a'], ['#1c1a18', '#f2ece0'], ['#f2ece0', '#0
 const corto = (t: string) => (t.length > 16 ? t.slice(0, 15) + '…' : t);
 const punto = (r: number, grados: number) => [r * Math.sin((grados * Math.PI) / 180), -r * Math.cos((grados * Math.PI) / 180)];
 
-/** Rebanadas proporcionales a la probabilidad: lo difícil se ve chiquito. */
+/**
+ * Rebanadas iguales: ante el cliente todas las casillas se ven con la misma oportunidad.
+ * La probabilidad real (el peso que elige el dueño) solo la usa el servidor al sortear.
+ * Con pocas casillas se repiten para que la rueda tenga al menos 8 rebanadas.
+ */
 function rebanadas(l: Casilla[]) {
-  const total = l.reduce((s, x) => s + x.peso, 0) || 1;
-  let acc = 0;
-  return l.map((x, i) => {
-    const a0 = acc, a1 = acc + (x.peso / total) * 360;
-    acc = a1;
-    // Dos vecinas del mismo color se distinguen; la última no repite el color de la primera
-    let color = COLORES[i % COLORES.length];
-    if (i === l.length - 1 && i % COLORES.length === 0 && i > 0) color = COLORES[1];
-    return { ...x, a0, a1, color, pct: (x.peso / total) * 100 };
+  if (!l.length) return [];
+  const vueltas = Math.max(1, Math.ceil(8 / l.length));
+  const total = l.length * vueltas, ancho = 360 / total;
+  // Cada casilla con su color; la última cambia si quedaría junto a otra del mismo color
+  const color = (i: number) => COLORES[l.length % COLORES.length === 1 && i === l.length - 1 && i > 0 ? 1 : i % COLORES.length];
+  return Array.from({ length: total }, (_, k) => {
+    const i = k % l.length;
+    return { ...l[i], clave: `${l[i].id}-${k}`, a0: k * ancho, a1: (k + 1) * ancho, color: color(i) };
   });
 }
 
@@ -42,11 +45,11 @@ export function Rueda({ casillas, giro = 0, duracion = 0, onFin, className = '' 
           {rs.map((s) => {
             const [x0, y0] = punto(100, s.a0), [x1, y1] = punto(100, s.a1);
             const mitad = (s.a0 + s.a1) / 2, ancho = s.a1 - s.a0;
-            const letra = Math.min(9, Math.max(5.5, ((ancho * Math.PI) / 180) * 55 * 0.75));
-            const forma = rs.length === 1 ? <circle r="100" fill={s.color[0]} />
-              : <path d={`M0 0 L${x0} ${y0} A100 100 0 ${ancho > 180 ? 1 : 0} 1 ${x1} ${y1} Z`} fill={s.color[0]} stroke="#0a0a0a" strokeWidth=".6" />;
+            // Que el texto quepa a lo ancho de la rebanada y a lo largo, sin tocar el centro
+            const letra = Math.min(9, Math.max(5.5, ((ancho * Math.PI) / 180) * 55 * 0.75), 70 / (corto(s.nombre).length * 0.6));
+            const forma = <path d={`M0 0 L${x0} ${y0} A100 100 0 ${ancho > 180 ? 1 : 0} 1 ${x1} ${y1} Z`} fill={s.color[0]} stroke="#0a0a0a" strokeWidth=".6" />;
             return (
-              <g key={s.id}>
+              <g key={s.clave}>
                 {forma}
                 <g transform={`rotate(${mitad})`}>
                   {ancho >= 11
@@ -70,21 +73,6 @@ export function Rueda({ casillas, giro = 0, duracion = 0, onFin, className = '' 
         <path d="M2 2 H22 L12 28 Z" fill="#f2ece0" stroke="#0a0a0a" strokeWidth="2" strokeLinejoin="round" />
       </svg>
     </div>
-  );
-}
-
-/** Lista de colores para saber qué casilla es cuál (las chiquitas no llevan texto). */
-export function Leyenda({ casillas, porcentaje = false }: { casillas: Casilla[]; porcentaje?: boolean }) {
-  return (
-    <ul className="mt-3 grid grid-cols-1 gap-1.5 text-sm">
-      {rebanadas(casillas).map((s) => (
-        <li key={s.id} className="flex items-center gap-2">
-          <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-borde" style={{ background: s.color[0] }} />
-          <span className={`min-w-0 flex-1 ${s.es_premio ? '' : 'text-tenue'}`}>{s.nombre}</span>
-          {porcentaje && <span className="text-tenue">{s.pct < 1 ? s.pct.toFixed(1) : Math.round(s.pct)}%</span>}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -127,7 +115,9 @@ export function GirarRuleta({ cita, onCerrar }: { cita: { id: number; nombre: st
       const r = await api(`/citas/${cita.id}/ruleta`, {});
       const l: Casilla[] = r.casillas;
       setCasillas(l);
-      const s = rebanadas(l).find((x) => x.id === r.giro.premio_id)!;
+      // Si la casilla está repetida en la rueda, cae en cualquiera de sus copias
+      const copias = rebanadas(l).filter((x) => x.id === r.giro.premio_id);
+      const s = copias[Math.floor(Math.random() * copias.length)];
       // Cae en un punto al azar dentro de la casilla ganadora, sin rozar los bordes
       const margen = Math.min(4, (s.a1 - s.a0) * 0.2);
       const destino = s.a0 + margen + Math.random() * (s.a1 - s.a0 - 2 * margen);
@@ -260,7 +250,7 @@ export function RuletaAdmin() {
       {casillas.length >= 2 && (
         <div className="mt-5">
           <Rueda casillas={casillas} className="max-w-[17rem]" />
-          <p className="mt-2 text-center text-xs text-tenue">Cada casilla ocupa lo que vale su probabilidad: los premios difíciles se ven chiquitos.</p>
+          <p className="mt-2 text-center text-xs text-tenue">Así la ve el cliente: todas las casillas del mismo tamaño. Lo que de verdad sale es el porcentaje de cada casilla, y eso solo lo ves tú.</p>
         </div>
       )}
 

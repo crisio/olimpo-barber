@@ -142,7 +142,7 @@ Cada cambio en `main` despliega solo: aplica migraciones de D1, publica el Worke
 | Reportes | Por periodo: citas, ventas, ticket promedio, servicios, barberos, clientes frecuentes, horas y días con más citas; descarga en CSV |
 | Barbero | **Mis números**: atendidos, ventas, comisión, calificación e historial. Permisos por persona (crear citas, cobrar, ver ganancias, ver clientes) |
 | Seguridad | Historial de cambios (quién cambió qué) y respaldo descargable de toda la información |
-| Ruleta de premios (API v7) | El dueño elige los premios, qué tan fácil sale cada uno (peso) y un límite opcional. Al terminar un corte, el barbero decide si le da un giro al cliente, que gira en el teléfono del barbero. Una vez por cita; el servidor sortea el premio y queda guardado en la cita, con «Entregado» |
+| Ruleta de premios (API v7) | El dueño elige los premios, qué tan fácil sale cada uno (peso) y un límite opcional. Al terminar un corte, el barbero decide si le da un giro al cliente, que gira en el teléfono del barbero. Una vez por cita; el servidor sortea el premio y queda guardado en la cita, con «Entregado». Ante el cliente todas las casillas se ven del mismo tamaño; los porcentajes solo los ve el personal |
 
 La web nueva funciona también con la API anterior: las pestañas y opciones nuevas aparecen solas cuando la API publicada es la v6 (y la ruleta, con la v7 y la migración `0012_ruleta.sql`).
 

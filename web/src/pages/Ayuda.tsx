@@ -81,7 +81,7 @@ const GUIAS: Record<'cliente' | 'barbero' | 'admin', { nombre: string; temas: Te
         'Reseñas: ocúltalas o vuelve a mostrarlas.',
       ] },
       { titulo: 'Ruleta de premios', pasos: [
-        'En la pestaña “Ruleta” agrega los premios y casillas sin premio, y elige qué tan fácil sale cada uno (de muy fácil a muy difícil). Ves el porcentaje de cada casilla.',
+        'En la pestaña “Ruleta” agrega los premios y casillas sin premio, y elige qué tan fácil sale cada uno (de muy fácil a muy difícil). Tú ves el porcentaje de cada casilla; el cliente ve todas del mismo tamaño.',
         'Puedes poner un límite: por ejemplo, solo 3 cortes gratis en total. Al llegar al límite, esa casilla deja de salir.',
         'Enciéndela y, al terminar un corte, toca “Dar ruleta” en la cita del cliente que quieras premiar. No sale sola: tú decides.',
         'En “Premios ganados” ves quién ganó qué y cuáles faltan por entregar.',
